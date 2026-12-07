@@ -212,6 +212,24 @@ final class MCPEraEdgeTests: XCTestCase {
         XCTAssertEqual(forwarded, lines, "legacy lines must reach the downstream server unchanged")
     }
 
+    func testModernDecoratedRepliesEncodeWithSortedKeysInOneByteForm() throws {
+        let server = StdioMCPServer(service: ComputerUseService(), environment: { [:] })
+        let router = LocalChannelRouter(environment: [:], makeHandlers: Self.failingHandlers)
+        let toolsListLine = try modernLine(id: 7, method: "tools/list")
+        let discoverLine = try modernLine(id: 8, method: "server/discover")
+
+        let lists = try run(router, Array(repeating: toolsListLine, count: 20)) { server.handle(line: $0) }
+        let discovers = try run(router, [discoverLine]) { server.handle(line: $0) }
+
+        XCTAssertEqual(lists.count, 20)
+        XCTAssertEqual(Set(lists).count, 1, "20 identical tools/list requests produced more than one byte form")
+        for reply in lists + discovers {
+            let parsed = try XCTUnwrap(MCPConformanceJSON.parseObject(reply), "reply is not a JSON object: \(reply)")
+            let sorted = try JSONSerialization.data(withJSONObject: parsed, options: [.withoutEscapingSlashes, .sortedKeys])
+            XCTAssertEqual(reply, String(decoding: sorted, as: UTF8.self), "reply keys are not in sorted order")
+        }
+    }
+
     // MARK: - Kill switch and discover construction
 
     func testKillSwitchIsReadFromTheLaunchEnvironmentOnly() throws {

@@ -6,4 +6,4 @@
 
 **Invariant:** The server answers `server/discover` only when every modern reply is decorated; a decoration failure returns `-32603`. `initialize` is always legacy. The shared Go `mcp_era.go` stays byte-identical across modules (`scripts/ci.sh` cmp).
 
-**Deferred:** Real-client checks on the macOS relay, Codex and a cold app agent before merge; stable key order for Swift `tools/list`; CI steps for `GOOS=windows` vet and `gofmt`; shape check on modern `tools/list` results. Rollback: `OPEN_COMPUTER_USE_DISABLE_MODERN_MCP=1`, or a hotfix that hard-disables the modern path.
+**Deferred:** Real-client checks on the macOS relay, Codex and a cold app agent before merge; CI steps for `GOOS=windows` vet and `gofmt`; shape check on modern `tools/list` results; no per-line length cap on stdin in either server (only the launching host can send it; not a regression). Rollback: `OPEN_COMPUTER_USE_DISABLE_MODERN_MCP=1`, or a hotfix that hard-disables the modern path.

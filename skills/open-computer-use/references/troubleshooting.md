@@ -110,5 +110,5 @@ The server speaks both the legacy `initialize` handshake and MCP revision `2026-
 
 - Claude Code's `/mcp` page shows no Protocol row for this server: start Claude Code with `MCP_PROTOCOL_NEGOTIATION=auto` and use Reconnect. Claude Code can skip re-probing a server for up to 7 days after it decided on the legacy handshake.
 - Register the installed `open-computer-use` binary rather than an `npx` command. Claude Code treats a stdio server that needs more than 3 seconds to answer the probe as a legacy server, and `npx` start-up counts toward that time.
-- The first start of the day is slow on macOS (the app agent is launching): the client may stay on the legacy handshake. That is expected and everything works; Reconnect once the agent is up to retry the newer revision.
+- The first start of the day is slow on macOS (the app agent is launching): the client may stay on the legacy handshake. That is expected and everything works; Reconnect once the agent is up to retry the newer revision. If the Protocol row still does not appear, start Claude Code with `MCP_PROTOCOL_NEGOTIATION=auto` (see above).
 - To force the legacy handshake, set `OPEN_COMPUTER_USE_DISABLE_MODERN_MCP=1` in the server's launch environment (see `docs/configuration.md` in the repository), or start Claude Code with `MCP_PROTOCOL_NEGOTIATION=legacy`.

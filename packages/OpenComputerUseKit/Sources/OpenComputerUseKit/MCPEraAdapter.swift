@@ -284,10 +284,10 @@ final class MCPEraAdapter {
         return [reply]
     }
 
-    /// Encodes like the legacy server does, without escaping slashes. Nil when the object is not valid JSON.
+    /// Encodes without escaping slashes and with sorted keys, so identical results give identical bytes. Nil when the object is not valid JSON.
     private static func encode(_ object: [String: Any]) -> String? {
         guard JSONSerialization.isValidJSONObject(object),
-              let data = try? JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes])
+              let data = try? JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes, .sortedKeys])
         else { return nil }
         return String(data: data, encoding: .utf8)
     }
