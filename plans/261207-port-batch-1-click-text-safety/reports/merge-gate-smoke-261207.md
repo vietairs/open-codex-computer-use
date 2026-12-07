@@ -14,6 +14,18 @@ Fixture: `smoke/TextInputFixture.swift`, reset with `{"reset": true, "target": "
 
 The click makes AppKit select all of the field. The pre-port build appended anyway (AXValue append). The ported write path writes into the selection, so the user's text is replaced. This is a regression against the released build. Per the merge-gate rule, follow-up 1 (move the caret to the end after a click sets focus, only when the field was not focused before) is needed before merge.
 
+## M-U1 re-run after the caret fix: PASS
+
+Build: 3155f37 (caret fix), same signed release script. Field reset to `hello`, not focused, before each click.
+
+| Click method | Field before | Field after `type_text X` | State file |
+|---|---|---|---|
+| default (`auto`) | `hello` | `helloX` | `"fieldSelection":[6,0],"valueWrites":0,"selectedWrites":0,"keyEvents":0` |
+| `accessibility` | `hello` | `helloX` | same |
+| `app_post` | `hello` | `helloX` | same |
+
+The click still selects all (AppKit), then the caret moves to the end, and the typed text is appended. This matches the released build. The posted-event timing concern (app_post) did not show on this fixture. sky_click was not run.
+
 ## M-U3: INCONCLUSIVE (no regression seen)
 
 Lark/Feishu is not installed. Antigravity (Electron) sits at its sign-in screen. The owner approved the Claude desktop app (Electron) as the stand-in. Its window was off stage in Stage Manager, so no screenshot and no pointer events were possible.
@@ -31,4 +43,4 @@ The only Electron text box available was the message box of another live Claude 
 
 ## Verdict
 
-PR #48 is not merge-ready. M-U1 fails with a regression against the released build. Follow-up 1 is needed, then M-U1, M-U3 and M-U6 run again on a new signed build.
+M-U1 passes after the caret fix (3155f37). M-U3 and M-U6 are still open: they need an on-stage Electron window (Lark, or Claude desktop brought on stage). PR #48 stays unmerged until the owner runs or waives them.

@@ -7,7 +7,7 @@ Work found in review that is not part of this branch. Owner answers: `reports/au
 - Trigger: only if the hand-run check M-U1 shows select-all, that is, `click` by element_index on an AppKit field holding `hello` followed by `type_text X` leaves only `X`.
 - Change: after the click writes `AXFocused = true` on a text-entry control, move the caret to the end of the value (`AXSelectedTextRange` = `{length, 0}`), but only when the field was not focused before the click. A field that already had focus keeps the selection the user or agent made.
 - Why: `type_text` now replaces the selection, so an AppKit select-all on focus turns a click-then-type into a whole-field replace. The old append hid this.
-- Status: M-U1 failed (reports/merge-gate-smoke-261207.md); owner chose to fix it in this PR (auto-decisions entry 10).
+- Status: done in this PR (3155f37). M-U1 failed first, then passed on the rebuilt signed build with default, accessibility and app_post clicks (reports/merge-gate-smoke-261207.md).
 
 ## 2. One AXValue read in `sanitizedValue`
 
