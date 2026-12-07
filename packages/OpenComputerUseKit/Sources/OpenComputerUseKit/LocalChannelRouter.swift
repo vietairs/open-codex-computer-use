@@ -8,6 +8,10 @@ import Foundation
 /// responses are patched, and everything else (notifications, batches, unknown or case-variant tool names) is
 /// forwarded untouched. The flag is read once from the launch environment passed to `init`, never from a request.
 /// `isStopped` is consulted before a local tool runs; when it returns true the call is answered with the quit message.
+///
+/// `run` first offers each line to `MCPEraAdapter`, which serves MCP 2026-07-28 requests on top of `route`. The
+/// adapter parses lines unless its kill switch (`MCPEraAdapter.disableEnvironmentKey`) is set in the same launch
+/// environment, and passes legacy lines and their replies through unchanged.
 public final class LocalChannelRouter {
     public typealias Forward = (String) throws -> String?
 
@@ -15,6 +19,7 @@ public final class LocalChannelRouter {
 
     private let makeHandlers: () -> LocalChannelToolHandlers
     private let isStopped: () -> Bool
+    private let eraAdapter: MCPEraAdapter
     private var handlers: LocalChannelToolHandlers?
 
     public init(
@@ -24,6 +29,7 @@ public final class LocalChannelRouter {
     ) {
         self.isStopped = isStopped
         self.isEnabled = LocalChannelPolicy.isEnabled(environment: environment)
+        self.eraAdapter = MCPEraAdapter(environment: environment)
         self.makeHandlers = makeHandlers ?? { LocalChannelToolHandlers(environment: environment) }
     }
 
@@ -68,14 +74,17 @@ public final class LocalChannelRouter {
         }
     }
 
-    /// Reads lines until `input` returns nil, skipping whitespace-only lines and writing one line per response.
+    /// Reads lines until `input` returns nil, skipping whitespace-only lines. Each line goes through the era adapter
+    /// and then `route`; each reply line the adapter returns (none, one, or two for a modern subscription) is written
+    /// as its own newline-terminated line.
     public func run(input: () -> String?, output: (String) -> Void, forward: Forward) throws {
         while let line = input() {
             guard !line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 continue
             }
-            if let response = try route(line: line, forward: forward) {
-                output(response + "\n")
+            let replies = try eraAdapter.handle(line: line) { try self.route(line: $0, forward: forward) }
+            for reply in replies {
+                output(reply + "\n")
             }
         }
     }
