@@ -83,3 +83,8 @@ In /Users/hvnguyen/Projects/open-codex-computer-use, continue the cortex --auto 
 ```
 In /Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety, continue PR #48 (feat/port-batch-1-click-text-safety). Read plans/261207-port-batch-1-click-text-safety/pipeline-progress.md (last checkpoint), reports/merge-gate-smoke-261207.md and auto-decisions entry 10 first. Decided: M-U1 failed; fix follow-up 1 (caret to end after click focus, only if the field was not focused before) in this PR. If Workflow wf_acc53bae-2d8 is gone, read its journal (subagents/workflows/wf_acc53bae-2d8/journal.jsonl) and reports/caret-fix-*.md, else re-run its script. Then commit, push, rebuild signed, rerun M-U1; M-U3/M-U6 need an on-stage Electron window. Never merge without a Yes/No question quoting the merge command.
 ```
+
+## Checkpoint: caret fix shipped (2026-12-07)
+- Workflow wf_acc53bae-2d8 finished: fix 3155f37, reports caret-fix-261207.md and caret-fix-verify-261207.md; 1100 tests pass.
+- Signed rebuild: M-U1 PASS (default, accessibility, app_post). PR body ticked; results comment posted.
+- Open: M-U3 and M-U6 need an on-stage Electron window. Never merge without the Yes/No merge question.
