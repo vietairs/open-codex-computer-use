@@ -106,6 +106,16 @@ M-U6 (Claude desktop, `smoke/mcp-drive.py`, same steps as before, one run):
 
 The text now lands correctly, and the baseline check held (no double insert on the `X` call). But Chromium applies the AXValue write asynchronously: the immediate read-back does not see it yet, so the call reports a failure for a write that landed. A caller that retries on that error would insert the text twice, so this still blocks merge. Fix: give the AXValue read-back (and the caret read-back) the same bounded re-check the AXSelectedText path has, and always throw (never post keys) when it runs out. Nothing was sent; the prompt was cleared with set_value and read back empty.
 
+## Sixth attempt (2026-12-08, build 7e8abe9, read-back re-check): M-U1 PASS, M-U6 FAIL on the first insert only
+
+Build: 7e8abe9 (bounded re-check on the AXValue and caret read-backs). `swift test`: 1119 tests, 5 skipped, 0 failures. Stage Manager off.
+
+M-U1: default, `accessibility` and `app_post` all give `helloX`, caret `[6,0]`, no errors.
+
+M-U6, three runs: `type_text "smoke text 1"` into the empty prompt lands the text but returns "value changed after writing; caret was not moved" (3 of 3). `type_text "X"` returns success and the prompt reads `smoke text 1X` (3 of 3). The prompt was cleared with set_value and read back empty each time.
+
+Raw read (temporary uncommitted file log, reverted; `smoke/m-u6-raw-value-261208.log`): the empty Chromium prompt reports its value as `"\n"` with selection (0,0). The splice expects `"smoke text 1\n"`. After the write Chromium reports `"smoke text 1"`: the lone line break is the empty editor's filler, and it is dropped once the editor holds text. The strict read-back comparison therefore fails on the first insert into an empty Chromium editor only.
+
 ## Verdict
 
 M-U1 and M-U3 pass. M-U6 still fails on c9f3181: the read-back catches the AXSelectedText no-op, but the key fallback loses text in the Electron prompt, where the released build used an AXValue append. PR #48 is not merge-ready until M-U6 passes on a new signed build. Fifth attempt (c906418): the AXValue fallback inserts the text correctly, but the immediate read-back reports an error for a write that landed; a bounded re-check is next.
