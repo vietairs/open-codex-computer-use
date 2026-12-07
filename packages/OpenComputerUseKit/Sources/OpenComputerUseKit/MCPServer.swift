@@ -1,9 +1,9 @@
 import Foundation
 
-/// Hosts such as Claude Code cut server instructions at 2048 characters, and the relay may swap the AppleScript line
-/// for the longer script-first guide, so this text keeps headroom below that. The advisory tool's cascade guide lives
-/// in that tool's own description instead. The newest tools lead so their guidance is read first. Tool behavior
-/// already in a tool's own description is not repeated here.
+/// Hosts cut server instructions at 2048 characters (Claude Code did until 2.1.296, which raised its default to 4096),
+/// and the relay may swap the AppleScript line for the longer script-first guide, so this text keeps headroom below the
+/// lower limit. The advisory tool's cascade guide lives in that tool's own description instead. The newest tools lead
+/// so their guidance is read first. Tool behavior already in a tool's own description is not repeated here.
 let baseComputerUseServerInstructions = """
 Use `perform_actions` for any short sequence you can fully specify; put externally visible steps such as Send in their own call, after you confirm them.
 To act on one control without reading the whole tree, call `find_elements` with a role, label or identifier; its indices work in actions and `perform_actions` until the next refresh.
