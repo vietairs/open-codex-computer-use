@@ -97,3 +97,13 @@ Plan: [plan.md](plan.md). Log each decision, deviation, surprise and edge case w
 - Why: AXSelectedText write returns .success in Chromium but the editor ignores it; no read-back after that write.
 - Evidence: reports/merge-gate-smoke-261207.md (third attempt); released build appends correctly via posted keys.
 - Reversibility: fix pending owner choice; no code changed yet.
+
+- What: type_text now reads the value back after an AXSelectedText write (pre-read value+selection, up to 4 re-checks at 40 ms); verified no-op returns false so keys are posted; other changes throw.
+- Why: Chromium contenteditable answers .success to AXSelectedText and inserts nothing (M-U6 regression); unverifiable writes must not be trusted.
+- Evidence: reports/selected-text-verify-fix-261208.md; red run reports/selected-text-verify-red-run-261208.log (8 tests fail), then sequence and full swift test exit 0.
+- Reversibility: revert the AXSelectedText branch in TypedTextReplacement.swift plus the pauseBeforeReRead binding; no state or schema change.
+
+- What: review of the AXSelectedText read-back fix added a focus re-check before the verified no-op returns false; focus that moved throws and no keys are sent. Contract comments in TypeTextDelivery.swift (`deliverTypedText`) and TypedTextReplacement.swift no longer say false means "no write attempted". New test `testSelectedTextNoOpAfterFocusMovedThrowsAndSendsNoKeys`; the no-op test now expects `isStillFocused` last.
+- Why: the re-check adds about 160 ms between the last focus check and the key post, and keys go to whatever holds focus; an ignored write also looks like a write aimed at a field that lost focus.
+- Evidence: reports/selected-text-verify-check-261208.md.
+- Reversibility: remove the guard in the unchanged branch of `writeTypedTextThroughSelectedText` and the new test.

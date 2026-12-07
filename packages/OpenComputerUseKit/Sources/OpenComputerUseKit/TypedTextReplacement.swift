@@ -44,20 +44,34 @@ struct TypedTextWriteBindings {
     var writeSelectedText: (String) -> AXError
     var writeValue: (String) -> AXError
     var writeSelection: (CFRange) -> AXError
-    /// Debug output. Receives booleans only, never the value or the typed text.
+    /// Waits briefly before the value is read again after an AXSelectedText write, for an editor that applies the
+    /// write asynchronously. Production sleeps a few tens of milliseconds; tests record the call instead.
+    var pauseBeforeReRead: () -> Void
+    /// Debug output. Receives booleans, counts and outcome names only, never the value or the typed text.
     var log: (String) -> Void = { _ in }
 }
 
 private let readTextFirstSuffix = "Read the current text before retrying."
 private let readStateFirstSuffix = "Read the app state and try again."
 
+/// How many times the value is read again, after one pause each, when the first read after an AXSelectedText write
+/// does not show the typed text yet. With the production pause this bounds the wait at roughly 160 ms.
+let selectedTextReCheckLimit = 4
+
 /// Writes typed text into the focused element through accessibility: into AXSelectedText when it is settable (the
 /// control keeps its caret and rich text), otherwise into AXValue at the selection, followed by moving the caret to
 /// the end of the inserted text.
 ///
-/// False only when nothing was written. Throws once a write was attempted and failed or could not be verified.
+/// False only when nothing was written: no write was attempted, or an AXSelectedText write was read back and verified
+/// to have changed nothing. Throws once a write was attempted and failed, may have landed, or could not be verified.
 /// Every check that can fail without a write runs before the first write, and nothing here posts keys: the caller
 /// sends keys only on false, so a write that may have half-landed is never typed a second time.
+///
+/// An AXSelectedText write is trusted only when it is read back. Chromium's contenteditable answers .success to it and
+/// may insert nothing, so the value and selection are read first (unreadable: no write, false), and after the write
+/// the value is read again, re-checked a few times for an editor that applies it asynchronously. The typed text in
+/// place of the selection is success. A value and selection exactly as before is a verified no-op: nothing was written,
+/// so this returns false and the caller sends keys. Any other result throws.
 func writeTypedTextThroughAccessibility(_ text: String, isSecure: Bool, bindings: TypedTextWriteBindings) throws -> Bool {
     // A password field answers "" for its value, so any write here would replace the secret.
     if isSecure {
@@ -65,17 +79,7 @@ func writeTypedTextThroughAccessibility(_ text: String, isSecure: Bool, bindings
     }
 
     if bindings.isSelectedTextSettable() {
-        guard bindings.isStillFocused() else {
-            throw ComputerUseError.stateUnavailable("type_text focus changed before input. \(readStateFirstSuffix)")
-        }
-        let result = bindings.writeSelectedText(text)
-        guard result == .success else {
-            throw ComputerUseError.message(
-                "type_text AXUIElementSetAttributeValue(AXSelectedText) failed with \(result.rawValue). "
-                    + readTextFirstSuffix
-            )
-        }
-        return true
+        return try writeTypedTextThroughSelectedText(text, bindings: bindings)
     }
 
     let valueWritable = bindings.isValueSettable()
@@ -138,6 +142,71 @@ func writeTypedTextThroughAccessibility(_ text: String, isSecure: Bool, bindings
         )
     }
     return true
+}
+
+/// The AXSelectedText write with its read-back (see `writeTypedTextThroughAccessibility`). False only when nothing was
+/// written: the write was not attempted because it could not be verified, or it was verified to have changed nothing.
+private func writeTypedTextThroughSelectedText(_ text: String, bindings: TypedTextWriteBindings) throws -> Bool {
+    guard let original = bindings.readValue(), let selection = bindings.readSelection() else {
+        bindings.log("type_text selected_text_outcome=unverifiable")
+        return false
+    }
+    // The value an inserted text would produce. A field that shows only its placeholder may report the placeholder as
+    // its value, so the value spliced into the placeholder-free base is accepted as well.
+    let base = typedTextSpliceBase(
+        reportedValue: original,
+        isKnownPlaceholder: bindings.isKnownPlaceholder,
+        readPlaceholders: bindings.readPlaceholders,
+        readDescendantTexts: bindings.readDescendantTexts
+    )
+    let expected = Set([base, original].compactMap { typedTextReplacement(value: $0, selection: selection, text: text)?.value })
+    guard !expected.isEmpty else {
+        bindings.log("type_text selected_text_outcome=unverifiable")
+        return false
+    }
+
+    guard bindings.isStillFocused() else {
+        throw ComputerUseError.stateUnavailable("type_text focus changed before input. \(readStateFirstSuffix)")
+    }
+    let result = bindings.writeSelectedText(text)
+    guard result == .success else {
+        throw ComputerUseError.message(
+            "type_text AXUIElementSetAttributeValue(AXSelectedText) failed with \(result.rawValue). "
+                + readTextFirstSuffix
+        )
+    }
+
+    var current = bindings.readValue()
+    var reChecks = 0
+    while current.map({ !expected.contains($0) }) ?? true, reChecks < selectedTextReCheckLimit {
+        bindings.pauseBeforeReRead()
+        reChecks += 1
+        current = bindings.readValue()
+    }
+
+    if let current, expected.contains(current) {
+        bindings.log("type_text selected_text_outcome=inserted re_checks=\(reChecks)")
+        return true
+    }
+    if current == original,
+       let after = bindings.readSelection(),
+       after.location == selection.location, after.length == selection.length
+    {
+        bindings.log("type_text selected_text_outcome=unchanged re_checks=\(reChecks)")
+        // The caller posts keys next, and they go to whatever holds focus. The re-check took time, and a write
+        // ignored because focus left the field looks the same as one Chromium ignored, so focus is checked again.
+        guard bindings.isStillFocused() else {
+            throw ComputerUseError.stateUnavailable(
+                "type_text focus changed and the AXSelectedText write inserted nothing; no keys were sent. "
+                    + readStateFirstSuffix
+            )
+        }
+        return false
+    }
+    bindings.log("type_text selected_text_outcome=unexpected value_readable=\(current != nil) re_checks=\(reChecks)")
+    throw ComputerUseError.stateUnavailable(
+        "type_text could not confirm the text written through AXSelectedText. \(readTextFirstSuffix)"
+    )
 }
 
 /// Drops zero-width spaces and surrounding whitespace, the way editors pad an empty or placeholder-only field.

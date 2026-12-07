@@ -2301,7 +2301,8 @@ public final class ComputerUseService {
     }
 
     /// Writes typed text into the focused element through accessibility (see `writeTypedTextThroughAccessibility`).
-    /// False only when nothing was written, so the caller may still post keys; throws once a write was attempted.
+    /// False only when nothing was written, so the caller may still post keys: no write was attempted, or an
+    /// AXSelectedText write was read back and verified to have changed nothing. Throws once a write may have landed.
     private func typeTextUsingAccessibility(
         _ text: String,
         on element: AXUIElement,
@@ -2329,6 +2330,7 @@ public final class ComputerUseService {
                 }
                 return AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, value)
             },
+            pauseBeforeReRead: { Thread.sleep(forTimeInterval: 0.04) },
             log: { line in
                 guard inputFallbackDebugEnabled(environment: ProcessInfo.processInfo.environment) else {
                     return

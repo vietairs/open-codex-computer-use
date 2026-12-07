@@ -73,6 +73,7 @@ final class TypedTextWriteSequenceTests: XCTestCase {
                     log.append("writeSelection(\(range.location),\(range.length))")
                     return selectionResult
                 },
+                pauseBeforeReRead: { [self] in log.append("pause") },
                 log: { [self] line in debugLines.append(line) }
             )
         }
@@ -83,6 +84,20 @@ final class TypedTextWriteSequenceTests: XCTestCase {
             element.values = ["hello world", "hello world", "hello X"]
             element.selections = [CFRange(location: 6, length: 5), CFRange(location: 6, length: 5), CFRange(location: 7, length: 0)]
             return element
+        }
+
+        /// The AXSelectedText path for "hello world" with "world" selected, typing "X". `after` lists the values read
+        /// back after the write, in order.
+        static func selectedTextPath(after: [String?], selectionAfter: CFRange? = nil) -> FakeElement {
+            let element = FakeElement()
+            element.selectedTextSettable = true
+            element.values = ["hello world"] + after
+            element.selections = [CFRange(location: 6, length: 5)] + (selectionAfter.map { [$0] } ?? [])
+            return element
+        }
+
+        var pauses: Int {
+            log.filter { $0 == "pause" }.count
         }
     }
 
@@ -116,11 +131,170 @@ final class TypedTextWriteSequenceTests: XCTestCase {
         XCTAssertEqual(element.log, [])
     }
 
-    func testSettableSelectedTextIsWrittenOnce() throws {
-        let element = FakeElement.valuePath()
-        element.selectedTextSettable = true
+    /// Runs the whole type_text delivery against the fake and counts the key posts.
+    private func deliver(_ text: String, on element: FakeElement) -> (result: Result<TypeTextRoute, Error>, keyPosts: Int) {
+        var keyPosts = 0
+        let result = Result {
+            try deliverTypedText(
+                focus: TypeTextFocus(isValueSettable: false, acceptsKeyboardText: true, isSelectedTextSettable: true),
+                appName: "Claude",
+                setValue: { try self.write(text, on: element) },
+                postKeys: { keyPosts += 1 }
+            )
+        }
+        return (result, keyPosts)
+    }
+
+    private static let unchangedReReads: [String?] = Array(repeating: "hello world", count: 5)
+
+    func testSelectedTextWriteIsVerifiedByReadingTheValueBack() throws {
+        let element = FakeElement.selectedTextPath(after: ["hello X"])
         XCTAssertTrue(try write("X", on: element))
         XCTAssertEqual(element.writes, ["writeSelectedText(X)"])
+        XCTAssertEqual(
+            element.log,
+            [
+                "isSelectedTextSettable",
+                "readValue", "readSelection", "readPlaceholders",
+                "isStillFocused", "writeSelectedText(X)",
+                "readValue",
+            ]
+        )
+    }
+
+    /// Chromium's contenteditable answers .success to the AXSelectedText write and inserts nothing. The value and the
+    /// selection stay as they were, so nothing landed and the caller may type the text as keys.
+    func testSelectedTextWriteThatChangesNothingReturnsFalseSoKeysAreSent() throws {
+        let element = FakeElement.selectedTextPath(after: Self.unchangedReReads, selectionAfter: CFRange(location: 6, length: 5))
+        XCTAssertFalse(try write("X", on: element))
+        XCTAssertEqual(element.writes, ["writeSelectedText(X)"])
+        XCTAssertEqual(element.pauses, 4)
+        XCTAssertEqual(Array(element.log.suffix(2)), ["readSelection", "isStillFocused"])
+
+        let delivered = FakeElement.selectedTextPath(after: Self.unchangedReReads, selectionAfter: CFRange(location: 6, length: 5))
+        let outcome = deliver("X", on: delivered)
+        XCTAssertEqual(try outcome.result.get(), .postKeysToProcess)
+        XCTAssertEqual(outcome.keyPosts, 1)
+        XCTAssertEqual(delivered.writes, ["writeSelectedText(X)"])
+    }
+
+    /// The keys that follow a verified no-op go to whatever holds focus, so focus that left the field during the
+    /// re-check stops the call instead.
+    func testSelectedTextNoOpAfterFocusMovedThrowsAndSendsNoKeys() throws {
+        let element = FakeElement.selectedTextPath(after: Self.unchangedReReads, selectionAfter: CFRange(location: 6, length: 5))
+        element.focusAnswers = [true, false]
+        assertThrows(try write("X", on: element), containing: "focus changed")
+        XCTAssertEqual(element.writes, ["writeSelectedText(X)"])
+
+        let delivered = FakeElement.selectedTextPath(after: Self.unchangedReReads, selectionAfter: CFRange(location: 6, length: 5))
+        delivered.focusAnswers = [true, false]
+        let outcome = deliver("X", on: delivered)
+        XCTAssertThrowsError(try outcome.result.get())
+        XCTAssertEqual(outcome.keyPosts, 0)
+        XCTAssertEqual(delivered.writes, ["writeSelectedText(X)"])
+    }
+
+    func testSelectedTextAppliedAsynchronouslyWithinTheReCheckIsAcceptedWithoutKeys() throws {
+        let element = FakeElement.selectedTextPath(after: ["hello world", "hello world", "hello X"])
+        XCTAssertTrue(try write("X", on: element))
+        XCTAssertEqual(element.pauses, 2)
+        XCTAssertEqual(element.writes, ["writeSelectedText(X)"])
+
+        let delivered = FakeElement.selectedTextPath(after: ["hello world", "hello world", "hello X"])
+        let outcome = deliver("X", on: delivered)
+        XCTAssertEqual(try outcome.result.get(), .setFocusedValue)
+        XCTAssertEqual(outcome.keyPosts, 0)
+    }
+
+    func testSelectedTextWriteThatChangedTheValueUnexpectedlyThrowsAndSendsNoKeys() throws {
+        let unexpected: [String?] = Array(repeating: "hello worldX", count: 5)
+        let element = FakeElement.selectedTextPath(after: unexpected)
+        assertThrows(try write("X", on: element), containing: "AXSelectedText")
+        XCTAssertEqual(element.writes, ["writeSelectedText(X)"])
+        XCTAssertLessThanOrEqual(element.pauses, 4)
+
+        let delivered = FakeElement.selectedTextPath(after: unexpected)
+        let outcome = deliver("X", on: delivered)
+        XCTAssertThrowsError(try outcome.result.get())
+        XCTAssertEqual(outcome.keyPosts, 0)
+        XCTAssertEqual(delivered.writes, ["writeSelectedText(X)"])
+    }
+
+    func testSelectedTextWriteWhoseValueCannotBeReadBackThrows() throws {
+        let element = FakeElement.selectedTextPath(after: [])
+        assertThrows(try write("X", on: element), containing: "AXSelectedText")
+        XCTAssertEqual(element.writes, ["writeSelectedText(X)"])
+        XCTAssertEqual(element.pauses, 4)
+    }
+
+    /// The value is unchanged but the selection moved, so something happened in the field: not a verified no-op.
+    func testUnchangedValueWithAMovedSelectionThrows() throws {
+        let element = FakeElement.selectedTextPath(after: Self.unchangedReReads, selectionAfter: CFRange(location: 11, length: 0))
+        assertThrows(try write("X", on: element), containing: "AXSelectedText")
+        XCTAssertEqual(element.writes, ["writeSelectedText(X)"])
+    }
+
+    /// A write that cannot be verified is never trusted: without a readable value, selection, or a selection that fits
+    /// the value, AXSelectedText is not written and the caller sends keys.
+    func testUnverifiableSelectedTextWriteIsNotAttempted() throws {
+        let unreadableValue = FakeElement.selectedTextPath(after: [])
+        unreadableValue.values = []
+        let unreadableSelection = FakeElement.selectedTextPath(after: ["hello X"])
+        unreadableSelection.selections = []
+        let selectionOutOfBounds = FakeElement.selectedTextPath(after: ["hello X"])
+        selectionOutOfBounds.selections = [CFRange(location: 9, length: 5)]
+
+        for (name, element) in [
+            ("value unreadable", unreadableValue),
+            ("selection unreadable", unreadableSelection),
+            ("selection out of bounds", selectionOutOfBounds),
+        ] {
+            XCTAssertFalse(try write("X", on: element), name)
+            XCTAssertEqual(element.writes, [], name)
+            XCTAssertFalse(element.log.contains("isValueSettable"), name)
+        }
+
+        let delivered = FakeElement.selectedTextPath(after: [])
+        delivered.values = []
+        let outcome = deliver("X", on: delivered)
+        XCTAssertEqual(try outcome.result.get(), .postKeysToProcess)
+        XCTAssertEqual(outcome.keyPosts, 1)
+        XCTAssertEqual(delivered.writes, [])
+    }
+
+    /// An empty rich-text box that reports its placeholder as its value: the typed text replaces the placeholder.
+    func testSelectedTextIntoAPlaceholderOnlyFieldIsVerified() throws {
+        let element = FakeElement()
+        element.selectedTextSettable = true
+        element.values = ["Ask anything", "X"]
+        element.selections = [CFRange(location: 0, length: 0)]
+        element.placeholders = ["Ask anything"]
+        XCTAssertTrue(try write("X", on: element))
+        XCTAssertEqual(element.writes, ["writeSelectedText(X)"])
+    }
+
+    func testSelectedTextDebugLogNamesTheOutcomeWithoutText() throws {
+        let cases: [(FakeElement, String)] = [
+            (FakeElement.selectedTextPath(after: ["hello X"]), "selected_text_outcome=inserted"),
+            (
+                FakeElement.selectedTextPath(after: Self.unchangedReReads, selectionAfter: CFRange(location: 6, length: 5)),
+                "selected_text_outcome=unchanged"
+            ),
+            (FakeElement.selectedTextPath(after: Array(repeating: "hello worldX", count: 5)), "selected_text_outcome=unexpected"),
+        ]
+        for (element, expected) in cases {
+            _ = try? write("X", on: element)
+            XCTAssertTrue(element.debugLines.contains(where: { $0.contains(expected) }), "\(element.debugLines)")
+            for line in element.debugLines {
+                XCTAssertFalse(line.contains("hello"), line)
+                XCTAssertFalse(line.contains("world"), line)
+            }
+        }
+
+        let unreadable = FakeElement.selectedTextPath(after: [])
+        unreadable.values = []
+        _ = try write("X", on: unreadable)
+        XCTAssertTrue(unreadable.debugLines.contains(where: { $0.contains("selected_text_outcome=unverifiable") }))
     }
 
     func testRefusedSelectedTextWriteThrowsAndIsNeverResentAsKeys() throws {

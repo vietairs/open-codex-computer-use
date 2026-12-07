@@ -88,3 +88,12 @@ In /Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch
 - Workflow wf_acc53bae-2d8 finished: fix 3155f37, reports caret-fix-261207.md and caret-fix-verify-261207.md; 1100 tests pass.
 - Signed rebuild: M-U1 PASS (default, accessibility, app_post). PR body ticked; results comment posted.
 - Open: M-U3 and M-U6 need an on-stage Electron window. Never merge without the Yes/No merge question.
+
+## Checkpoint: M-U6 regression fix running (2026-12-08)
+- M-U3 PASS, M-U6 FAIL (reports/merge-gate-smoke-261207.md, third attempt). Owner chose "Verify, then send keys".
+- Pending: Workflow "type-text-selected-text-verify" (impl fullstack-developer opus/high, then code-reviewer opus/high). Reports: reports/selected-text-verify-fix-261208.md, reports/selected-text-verify-check-261208.md.
+- Next: commit + push, rebuild signed, rerun M-U1 (fixture) and M-U6 (Claude desktop, Stage Manager off, smoke/mcp-drive.py), update PR body and comment. Never merge without the Yes/No merge question.
+
+```text
+Resume: repo /Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety (branch feat/port-batch-1-click-text-safety, PR #48, vietairs/open-codex-computer-use). Read plans/261207-port-batch-1-click-text-safety/pipeline-progress.md and reports/merge-gate-smoke-261207.md first. Decided, do not re-litigate: fix type_text by reading the value back after the AXSelectedText write and posting keys only when nothing changed. If the workflow is gone, read the two reports above; if missing, re-dispatch the fix. Then commit, push, rebuild signed (OPEN_COMPUTER_USE_NOTARIZE=skip ./scripts/build-open-computer-use-app.sh release), rerun M-U1 and M-U6. Never merge without the owner's Yes/No.
+```
