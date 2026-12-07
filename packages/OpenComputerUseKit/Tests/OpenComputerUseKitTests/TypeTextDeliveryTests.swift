@@ -57,6 +57,7 @@ final class TypeTextDeliveryTests: XCTestCase {
         XCTAssertEqual(recorder.postKeysCalls, 0)
     }
 
+    /// `setValueSucceeds: false` means the accessibility path attempted no write, so the keys are the only delivery.
     func testRefusedValueWriteOnTextControlFallsBackToProcessKeys() throws {
         let recorder = Recorder()
         XCTAssertEqual(try deliver(settableField, setValueSucceeds: false, recorder: recorder), .postKeysToProcess)
@@ -97,7 +98,8 @@ final class TypeTextDeliveryTests: XCTestCase {
         }
     }
 
-    func testSettableTextFieldWritesValueThenFallsBackToKeys() throws {
+    /// `setValueSucceeds: false` means the accessibility path attempted no write, so the keys are the only delivery.
+    func testSettableTextFieldFallsBackToKeysOnlyWhenNoWriteWasAttempted() throws {
         let focus = makeTypeTextFocus(
             role: "AXTextField",
             subrole: "AXSearchField",
@@ -152,6 +154,68 @@ final class TypeTextDeliveryTests: XCTestCase {
         XCTAssertThrowsError(try deliver(messageList, recorder: recorder))
         XCTAssertEqual(recorder.setValueCalls, 0)
         XCTAssertEqual(recorder.postKeysCalls, 0)
+    }
+
+    // MARK: - Secure fields and the no-resend rule
+
+    /// A password field reads back "" through AppKit, so an accessibility write would replace the whole secret.
+    /// It always gets keys posted to the process, even when its value is settable.
+    func testSecureFieldBySubrolePostsKeysAndNeverWritesTheValue() throws {
+        let focus = makeTypeTextFocus(
+            role: "AXTextField",
+            subrole: "AXSecureTextField",
+            roleDescription: "secure text field",
+            isValueSettable: true
+        )
+        XCTAssertEqual(typeTextRoute(focus: focus), .postKeysToProcess)
+        let recorder = Recorder()
+        XCTAssertEqual(try deliver(focus, recorder: recorder), .postKeysToProcess)
+        XCTAssertEqual(recorder.setValueCalls, 0)
+        XCTAssertEqual(recorder.postKeysCalls, 1)
+    }
+
+    func testSecureFieldByRolePostsKeysAndNeverWritesTheValue() throws {
+        let focus = makeTypeTextFocus(
+            role: "AXSecureTextField",
+            subrole: nil,
+            roleDescription: "secure text field",
+            isValueSettable: true
+        )
+        XCTAssertEqual(typeTextRoute(focus: focus), .postKeysToProcess)
+        let recorder = Recorder()
+        XCTAssertEqual(try deliver(focus, recorder: recorder), .postKeysToProcess)
+        XCTAssertEqual(recorder.setValueCalls, 0)
+        XCTAssertEqual(recorder.postKeysCalls, 1)
+    }
+
+    /// A rich-text area whose whole value cannot be replaced may still accept text at its selection.
+    func testSettableSelectedTextAloneRoutesToTheAccessibilityWrite() {
+        let focus = makeTypeTextFocus(
+            role: "AXTextArea",
+            subrole: nil,
+            roleDescription: "text area",
+            isValueSettable: false,
+            isSelectedTextSettable: true
+        )
+        XCTAssertEqual(typeTextRoute(focus: focus), .setFocusedValue)
+    }
+
+    /// Once an accessibility write was attempted, its failure is final: the text is never sent again as keys,
+    /// because a half-applied write would then be typed twice.
+    func testAttemptedWriteThatThrowsIsNeverResentAsKeys() {
+        struct WriteFailed: Error {}
+        var postKeysCalls = 0
+        XCTAssertThrowsError(
+            try deliverTypedText(
+                focus: settableField,
+                appName: "Mail",
+                setValue: { throw WriteFailed() },
+                postKeys: { postKeysCalls += 1 }
+            )
+        ) { error in
+            XCTAssertTrue(error is WriteFailed)
+        }
+        XCTAssertEqual(postKeysCalls, 0)
     }
 
     func testPostKeysErrorPropagates() {

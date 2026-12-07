@@ -1738,8 +1738,19 @@ private func attributeValue(of element: AXUIElement, attribute: String) -> CFTyp
     return value
 }
 
+/// Every snapshot read of a text value goes through here. A password field's value and selected text are dropped
+/// (see `isSecureTextElement`); role and subrole come from the same prefetch when it covers them, so the batched
+/// path pays no extra round trip. Role and subrole are not secret, so the check cannot recurse.
 private func attributeValue(of element: AXUIElement, attribute: String, prefetch: AXAttributePrefetch?) -> CFTypeRef? {
-    prefetchedOrLive(prefetch, attribute) { attributeValue(of: element, attribute: attribute) }
+    if isSecretTextAttribute(attribute),
+       isSecureTextElement(
+           role: stringValue(of: element, attribute: kAXRoleAttribute, prefetch: prefetch),
+           subrole: stringValue(of: element, attribute: kAXSubroleAttribute, prefetch: prefetch)
+       )
+    {
+        return nil
+    }
+    return prefetchedOrLive(prefetch, attribute) { attributeValue(of: element, attribute: attribute) }
 }
 
 private func stringValue(of element: AXUIElement, attribute: String) -> String? {
@@ -1762,8 +1773,9 @@ private func stringValue(of element: AXUIElement, attribute: String, prefetch: A
     return nil
 }
 
-private func copySelectedText(_ element: AXUIElement, textLimit: SnapshotTextLimit = .defaults) -> String? {
-    guard let value = stringValue(of: element, attribute: kAXSelectedTextAttribute) else {
+func copySelectedText(_ element: AXUIElement, textLimit: SnapshotTextLimit = .defaults) -> String? {
+    let prefetch = AXAttributePrefetch.fetch(element, attributes: AXAttributePrefetch.selectedTextAttributes)
+    guard let value = stringValue(of: element, attribute: kAXSelectedTextAttribute, prefetch: prefetch) else {
         return nil
     }
 

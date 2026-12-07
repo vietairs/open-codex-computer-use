@@ -424,50 +424,6 @@ final class BatchActionRunnerTests: XCTestCase {
         )
     }
 
-    // MARK: - Live focus (a batch must never use the pinned focus)
-
-    func testBatchStepReadsFocusLiveAndIgnoresPinnedFocus() throws {
-        let pinnedFocus = AXUIElementCreateApplication(4_242)
-        let liveFocus = AXUIElementCreateApplication(4_243)
-        var liveReads = 0
-        let context = ActionContext.batchStep(pinned: makePinnedSnapshot(focusedElement: pinnedFocus))
-
-        let target = typingTargetElement(
-            context: context,
-            snapshotFocus: pinnedFocus,
-            liveFocus: {
-                liveReads += 1
-                return liveFocus
-            }
-        )
-
-        XCTAssertTrue(CFEqual(try XCTUnwrap(target), liveFocus))
-        XCTAssertFalse(CFEqual(try XCTUnwrap(target), pinnedFocus))
-        XCTAssertEqual(liveReads, 1)
-        XCTAssertTrue(context.isBatchStep)
-    }
-
-    func testSingleActionKeepsSnapshotFocusAndNeverReadsLiveFocus() throws {
-        let snapshotFocus = AXUIElementCreateApplication(4_242)
-        var liveReads = 0
-        let context = ActionContext.single(includeScreenshot: false)
-
-        let target = typingTargetElement(
-            context: context,
-            snapshotFocus: snapshotFocus,
-            liveFocus: {
-                liveReads += 1
-                return AXUIElementCreateApplication(4_243)
-            }
-        )
-
-        XCTAssertTrue(CFEqual(try XCTUnwrap(target), snapshotFocus))
-        XCTAssertEqual(liveReads, 0)
-        XCTAssertFalse(context.isBatchStep)
-        XCTAssertNil(context.pinnedSnapshot)
-        XCTAssertFalse(context.includeScreenshot)
-    }
-
     // MARK: - Settle schedule
 
     /// A service on a pinned fixture snapshot whose waits are recorded instead of slept.

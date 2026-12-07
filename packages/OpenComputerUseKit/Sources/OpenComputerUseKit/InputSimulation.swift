@@ -194,19 +194,24 @@ enum InputSimulation {
             throw ComputerUseError.message("Failed to create targeted event source.")
         }
 
+        let release = try preparedMouseRelease(source: source, point: start)
         try postMouseEventToPid(type: .mouseMoved, source: source, point: start, button: .left, clickState: 1, pid: pid)
         try postMouseEventToPid(type: .leftMouseDown, source: source, point: start, button: .left, clickState: 1, pid: pid)
 
-        for step in 1...10 {
-            let progress = CGFloat(step) / 10
-            let point = CGPoint(
-                x: start.x + ((end.x - start.x) * progress),
-                y: start.y + ((end.y - start.y) * progress)
-            )
-            try postMouseEventToPid(type: .leftMouseDragged, source: source, point: point, button: .left, clickState: 1, pid: pid)
-        }
+        try withMouseReleaseOnFailure(release: { postPreparedRelease(release, pid: pid) }) {
+            let points = (1...10).map { step -> CGPoint in
+                let progress = CGFloat(step) / 10
+                return CGPoint(
+                    x: start.x + ((end.x - start.x) * progress),
+                    y: start.y + ((end.y - start.y) * progress)
+                )
+            }
+            try postDragSteps(points, post: { point in
+                try postMouseEventToPid(type: .leftMouseDragged, source: source, point: point, button: .left, clickState: 1, pid: pid)
+            }, delivered: { release.location = $0 })
 
-        try postMouseEventToPid(type: .leftMouseUp, source: source, point: end, button: .left, clickState: 1, pid: pid)
+            try postMouseEventToPid(type: .leftMouseUp, source: source, point: end, button: .left, clickState: 1, pid: pid)
+        }
     }
 
     static func dragGlobally(from start: CGPoint, to end: CGPoint) throws {
@@ -214,25 +219,76 @@ enum InputSimulation {
         // no timestamp override. This is what lets macOS recognize the synthetic
         // sequence as a real window-server drag on current releases.
         let gesture = dragGestureEventNumber()
+        let release = try preparedMouseRelease(source: nil, point: start, eventNumber: gesture)
         try postMouseEvent(type: .mouseMoved, source: nil, point: start, button: .left, clickState: 1)
         try postMouseEvent(type: .leftMouseDown, source: nil, point: start, button: .left, clickState: 1, eventNumber: gesture)
-        // Clear the OS drag threshold before motion, or the gesture reads as a click.
-        Thread.sleep(forTimeInterval: 0.05)
 
-        var previous = start
-        let steps = dragStepCount(from: start, to: end)
-        for step in 1...steps {
-            let progress = CGFloat(step) / CGFloat(steps)
-            let point = CGPoint(
-                x: start.x + ((end.x - start.x) * progress),
-                y: start.y + ((end.y - start.y) * progress)
-            )
-            let delta = CGSize(width: point.x - previous.x, height: point.y - previous.y)
-            try postMouseEvent(type: .leftMouseDragged, source: nil, point: point, button: .left, clickState: 1, delta: delta, eventNumber: gesture)
-            previous = point
+        try withMouseReleaseOnFailure(release: { postPreparedRelease(release) }) {
+            // Clear the OS drag threshold before motion, or the gesture reads as a click.
+            Thread.sleep(forTimeInterval: 0.05)
+
+            var previous = start
+            let steps = dragStepCount(from: start, to: end)
+            let points = (1...steps).map { step -> CGPoint in
+                let progress = CGFloat(step) / CGFloat(steps)
+                return CGPoint(
+                    x: start.x + ((end.x - start.x) * progress),
+                    y: start.y + ((end.y - start.y) * progress)
+                )
+            }
+            try postDragSteps(points, post: { point in
+                let delta = CGSize(width: point.x - previous.x, height: point.y - previous.y)
+                try postMouseEvent(type: .leftMouseDragged, source: nil, point: point, button: .left, clickState: 1, delta: delta, eventNumber: gesture)
+                previous = point
+            }, delivered: { release.location = $0 })
+
+            try postMouseEvent(type: .leftMouseUp, source: nil, point: end, button: .left, clickState: 1, eventNumber: gesture)
         }
+    }
 
-        try postMouseEvent(type: .leftMouseUp, source: nil, point: end, button: .left, clickState: 1, eventNumber: gesture)
+    /// Runs `body` after the mouse button went down and posts `release` only when `body` throws, so a drag that
+    /// fails partway never leaves the button held. On success `body` posted its own release and nothing extra goes
+    /// out. The press itself stays outside: a press that failed owns no release.
+    static func withMouseReleaseOnFailure(release: () -> Void, body: () throws -> Void) rethrows {
+        var finished = false
+        defer {
+            if !finished {
+                release()
+            }
+        }
+        try body()
+        finished = true
+    }
+
+    /// Posts each drag step in order and reports each point the target received, so a release after a failed step
+    /// lands where the pointer last was, not at a point that never went out.
+    static func postDragSteps(_ points: [CGPoint], post: (CGPoint) throws -> Void, delivered: (CGPoint) -> Void) rethrows {
+        for point in points {
+            try post(point)
+            delivered(point)
+        }
+    }
+
+    /// The left-button release a drag posts if it fails, created before the press so that posting it later cannot
+    /// fail. It carries the same click state and gesture number as the drag's own events.
+    private static func preparedMouseRelease(source: CGEventSource?, point: CGPoint, eventNumber: Int64? = nil) throws -> CGEvent {
+        guard let event = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left) else {
+            throw ComputerUseError.message("Failed to prepare mouse release before pressing.")
+        }
+        event.setIntegerValueField(.mouseEventClickState, value: 1)
+        applyDragMotionFields(to: event, delta: nil, eventNumber: eventNumber)
+        return event
+    }
+
+    private static func postPreparedRelease(_ event: CGEvent, pid: pid_t? = nil) {
+        // The event was created before the press; delivery must carry the current time.
+        event.timestamp = DispatchTime.now().uptimeNanoseconds
+        if let pid {
+            event.postToPid(pid)
+        } else {
+            event.post(tap: .cghidEventTap)
+        }
+        Thread.sleep(forTimeInterval: 0.03)
     }
 
     static func typeText(_ text: String, pid: pid_t) throws {
@@ -324,6 +380,7 @@ enum InputSimulation {
 
         event.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
         applyDragMotionFields(to: event, delta: delta, eventNumber: eventNumber)
+        // Nothing that can throw may follow the post, or a failed drag would release the button twice.
         event.post(tap: .cghidEventTap)
         Thread.sleep(forTimeInterval: 0.03)
     }
@@ -377,6 +434,7 @@ enum InputSimulation {
         }
 
         event.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
+        // Nothing that can throw may follow the post, or a failed drag would release the button twice.
         event.postToPid(pid)
         Thread.sleep(forTimeInterval: 0.03)
     }
