@@ -1,0 +1,196 @@
+{
+  "cases": [
+    {
+      "name": "legacy-initialize-echoes-2025-06-18",
+      "spec": "SE §9",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"mcp-conformance","version":"0"}}},
+          "expect": [
+            {"match":{"id":1,"result":{"protocolVersion":"2025-06-18"}},"present":[["result","capabilities","tools"],["result","serverInfo","name"]],"absent":[["result","resultType"],["error"]]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy-initialize-echoes-2025-03-26",
+      "spec": "SE §9",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"mcp-conformance","version":"0"}}},
+          "expect": [
+            {"match":{"id":1,"result":{"protocolVersion":"2025-03-26"}},"present":[["result","capabilities","tools"],["result","serverInfo","name"]],"absent":[["result","resultType"],["error"]]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy-initialize-echoes-2025-11-25",
+      "spec": "SE §9",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"mcp-conformance","version":"0"}}},
+          "expect": [
+            {"match":{"id":1,"result":{"protocolVersion":"2025-11-25"}},"present":[["result","capabilities","tools"],["result","serverInfo","name"]],"absent":[["result","resultType"],["error"]]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy-initialize-unknown-version-gets-newest",
+      "spec": "SE §9",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"1999-01-01","capabilities":{},"clientInfo":{"name":"mcp-conformance","version":"0"}}},
+          "expect": [
+            {"match":{"id":1,"result":{"protocolVersion":"2025-11-25"}},"present":[["result","capabilities","tools"],["result","serverInfo","name"]],"absent":[["result","resultType"],["error"]]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy-initialize-missing-version-gets-newest",
+      "spec": "SE §9",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{},"clientInfo":{"name":"mcp-conformance","version":"0"}}},
+          "expect": [
+            {"match":{"id":1,"result":{"protocolVersion":"2025-11-25"}},"present":[["result","capabilities","tools"],["result","serverInfo","name"]],"absent":[["result","resultType"],["error"]]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy-initialize-modern-version-in-params-gets-newest-legacy",
+      "spec": "SE §1, §9",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2026-07-28","capabilities":{},"clientInfo":{"name":"mcp-conformance","version":"0"}}},
+          "expect": [
+            {"match":{"id":1,"result":{"protocolVersion":"2025-11-25"}},"present":[["result","capabilities","tools"],["result","serverInfo","name"]],"absent":[["result","resultType"],["error"]]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy-initialize-with-modern-meta-is-served-legacy",
+      "spec": "SE §1, §9",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":11,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"mcp-conformance","version":"0"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}},
+          "expect": [
+            {"match":{"id":11,"result":{"protocolVersion":"2025-06-18"}},"present":[["result","capabilities","tools"],["result","serverInfo","name"]],"absent":[["result","resultType"],["error"]],"passthrough":true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy-ping-replies-empty",
+      "spec": "SE §8",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":4,"method":"ping"},
+          "expect": [
+            {"match":{"id":4},"equals":[{"path":["result"],"value":{}}],"absent":[["error"]],"passthrough":true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy-tools-list-is-undecorated",
+      "spec": "SE §1, §5",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":2,"method":"tools/list"},
+          "expect": [
+            {"match":{"id":2},"present":[["result","tools"]],"absent":[["result","resultType"],["result","ttlMs"],["result","cacheScope"],["error"]],"passthrough":true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy-progress-token-meta-stays-legacy",
+      "spec": "SE §1, §4",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"conformance_unknown_tool","arguments":{},"_meta":{"progressToken":"p1"}}},
+          "expect": [
+            {"match":{"id":3,"result":{"isError":true}},"present":[["result","content"]],"absent":[["result","resultType"],["error"]],"passthrough":true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy-discover-without-meta-is-unknown",
+      "spec": "SE §1, §7",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":5,"method":"server/discover","params":{}},
+          "expect": [
+            {"match":{"id":5,"error":{"code":-32601}},"absent":[["result"]],"passthrough":true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy-version-in-meta-is-served-legacy",
+      "spec": "SE §1, §4",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":6,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2025-11-25","io.modelcontextprotocol/clientCapabilities":{}}}},
+          "expect": [
+            {"match":{"id":6},"present":[["result","tools"]],"absent":[["result","resultType"],["result","ttlMs"],["result","cacheScope"],["error"]],"passthrough":true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy-empty-version-in-meta-is-legacy",
+      "spec": "SE §1, §4",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":7,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"","io.modelcontextprotocol/clientCapabilities":{}}}},
+          "expect": [
+            {"match":{"id":7},"present":[["result","tools"]],"absent":[["result","resultType"],["result","ttlMs"],["result","cacheScope"],["error"]],"passthrough":true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy-discover-with-legacy-version-falls-back",
+      "spec": "SE §1, §7",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":8,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2025-11-25","io.modelcontextprotocol/clientCapabilities":{}}}},
+          "expect": [
+            {"match":{"id":8,"error":{"code":-32601}},"absent":[["result"]],"passthrough":true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy-null-version-in-meta-is-legacy",
+      "spec": "SE §1, §4",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":9,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":null,"io.modelcontextprotocol/clientCapabilities":{}}}},
+          "expect": [
+            {"match":{"id":9},"present":[["result","tools"]],"absent":[["result","resultType"],["result","ttlMs"],["result","cacheScope"],["error"]],"passthrough":true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "legacy-non-object-meta-is-legacy",
+      "spec": "SE §1, §4",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":10,"method":"tools/list","params":{"_meta":"not-an-object"}},
+          "expect": [
+            {"match":{"id":10},"present":[["result","tools"]],"absent":[["result","resultType"],["result","ttlMs"],["result","cacheScope"],["error"]],"passthrough":true}
+          ]
+        }
+      ]
+    }
+  ]
+}
