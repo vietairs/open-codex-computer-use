@@ -1,0 +1,677 @@
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index 854c9e963..ee2eadc7b 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -97,7 +97,7 @@
+   - `type_text.key_method` / `press_key.key_method` 是开源版的可选扩展，支持 `auto`（默认）和 macOS-only 的 `sky_key`。`sky_key` 复用 `sky_click` 的 target-only synthetic-active record，再投递 yabai 的 make-key-window record 让目标 app 在进程内把当前 snapshot 窗口设为 key window，之后走现有 `CGEvent.postToPid` 键盘路径；带 `cmd` 的单字符组合键改为在目标 AX 菜单栏找到对应菜单项并 `AXPress`。它不要求窗口 on-screen（可用于其他 Space），但对隐藏 app fail closed；action-result snapshot 与 `sky_click` 一样使用 read-only recovery policy。
+   - 对 renderer 合成的 summary `text` 行，`click` 不再默认点击父容器中心；这类元素使用左侧安全锚点。对普通 row/container/text 的后代候选，也会过滤右侧紧凑 hover action（例如 Lark / Electron 会话列表里的“完成”勾），避免把主行点击误操作成 side action；Electron/Lark 这类 app 的 WebArea 合成文本会优先寻找紧邻的行级 `AXPress` 祖先并静默执行，避免用物理鼠标点行。浏览器 WebArea（例如 Chrome/GitHub）不走这条 Electron-scoped 行级祖先点击优化，仍保留通用 link/container 点击路径。命中点如果只反查到覆盖整页的 Electron/WebArea 级 AX 元素，不再继续扫描整个大容器的子孙候选，避免一次行点击被远处的可点击元素截走。
+   - `AXUIElementCopyElementAtPosition` 做坐标命中，尽量把 coordinate click 反解成可操作 AX 元素。点击候选的子孙扫描只按下落在点击目标上的元素：coordinate click 要求子孙 frame 包含点击点，element-targeted click 要求子孙 frame 与目标 click frame 重叠；点空白处时最佳候选常是窗口本身，不再因此按下窗口里别处最小的按钮（例如关闭按钮），而是落到 `postToPid` 定向鼠标事件。子孙 frame 必须有效且面积非零。显式点击窗口或 sheet 根索引跳过子孙和就近命中搜索，直接进入已有的窗口 Raise / focus 回退；显式点击关闭按钮仍可执行。可用 `node scripts/tests/macos-hit-test-smoke.mjs <signed-ocu-executable> --descendant-guards` 验证真实窗口行为；桌面有人操作时可附加 `--allow-desktop-activity`，明确跳过前台和指针稳定性断言
+-  - `CGEvent.postToPid` 定向发送键盘事件，避免为了 `type_text` / `press_key` 抢前台；`type_text` 会把文本按 Unicode extended grapheme cluster 聚合成小批量 `keyboardSetUnicodeString` 事件，避免中文标点、emoji / 代理对和组合字符被逐个 UTF-16 code unit 拆开后在 Electron 富文本输入框里乱序或变形。如果当前 focused element 的 `AXValue` 可设置，`type_text` 会优先按可编辑内容追加并写回 `AXValue`，这覆盖 Feishu / Electron 富文本输入框不可靠接收后台键盘事件的场景，并会过滤已知占位提示，避免把 placeholder 拼进草稿；如果当前 focused element 不是可编辑文本目标，`type_text` 会报错要求先 click 文本输入区或使用 `set_value`，不再把无效果的后台键盘投递当成成功；`press_key` 的 xdotool parser 覆盖官方 binary key table 里常见的 `BackSpace`、`Page_Up`、`Prior` / `Next`、`F1...F12` 和 `KP_*` alias
++  - `CGEvent.postToPid` 定向发送键盘事件，避免为了 `type_text` / `press_key` 抢前台；`type_text` 会把文本按 Unicode extended grapheme cluster 聚合成小批量 `keyboardSetUnicodeString` 事件，避免中文标点、emoji / 代理对和组合字符被逐个 UTF-16 code unit 拆开后在 Electron 富文本输入框里乱序或变形。macOS `type_text(auto)` 每次读取当前焦点，读取失败不使用缓存目标，写入前再次核对焦点与会话。优先写 `AXSelectedText`，无需 `AXValue` 同时可写；不支持时，仅在全文和 UTF-16 选区可读、值与选区均可写且未变化的条件下，通过 `AXValue` 替换对应范围并恢复光标，保留已知占位符处理。已尝试的 AX 写入失败直接报错，不再追加或重复发送；其余可编辑目标仍使用进程定向键盘回退，是否接收取决于 app。真实回归可运行 `node scripts/tests/macos-text-input-smoke.mjs <signed-ocu-executable>`；如果当前 focused element 不是可编辑文本目标，`type_text` 会报错要求先 click 文本输入区或使用 `set_value`，不再把无效果的后台键盘投递当成成功；`press_key` 的 xdotool parser 覆盖官方 binary key table 里常见的 `BackSpace`、`Page_Up`、`Prior` / `Next`、`F1...F12` 和 `KP_*` alias
+   - `scroll.pages` 对齐官方 `1.0.755` 的 `number` schema，支持小数页数；整数页且目标暴露 `AXScroll*ByPage` 时优先走 AX action，否则用 `CGEvent.postToPid` 向目标进程定向发送 scroll event
+   - `drag` 仍是 coordinate-only API，但默认不再使用全局 `.cghidEventTap` mouse event；默认改为 `CGEvent.postToPid` 定向发送 mouse move / down / dragged / up 事件，避免移动用户真实硬件光标；这些 coordinate tool 的 `x/y` 先按 screenshot pixel 坐标解释，再依据截图像素尺寸与目标 window bounds 的比例映射回 window point / Quartz global 坐标，避免 Retina 窗口上把 2x 像素误当成 1x point 导致点击落到错误位置
+   - `click` / `scroll` / `drag` 在环境变量未开启的默认配置下不会走全局 `.cghidEventTap`，因此不会移动或抢占用户真实鼠标；`OPEN_COMPUTER_USE_ALLOW_GLOBAL_POINTER_FALLBACKS=1` 是全局指针能力的进程级安全门，显式 `click_method=global` 仍必须通过这层授权。默认路径不再为了 fallback 调用 `NSRunningApplication.activate`。`drag` 的结果会在 snapshot 文本之后、截图之前附带一条 `Drag delivered via ...` 文本项，说明本次走的是 `app_post` 定向投递还是全局指针路径；默认路径下同时说明 `postToPid` 事件不经过 window server，因此无法驱动窗口移动、文本拖选、Finder 拖放这类 window server 拖拽会话。`drag` 的 tool description 也同步说明了这一限制和对应环境变量。显式开启全局路径后，拖拽使用默认 event source 向 HID tap 投递，按距离插值并为每步写入位移 delta；macOS 26+ 的 down / dragged / up 还会共享一个手势事件编号，使 window server 能识别窗口移动、文本拖选和 Finder 拖放所需的真实拖拽会话
+diff --git a/docs/exec-plans/completed/20261031-pr130-live-text.md b/docs/exec-plans/completed/20261031-pr130-live-text.md
+new file mode 100644
+index 000000000..026861ebd
+--- /dev/null
++++ b/docs/exec-plans/completed/20261031-pr130-live-text.md
+@@ -0,0 +1,35 @@
++# PR #130：实时焦点与文本输入语义
++
++## 目标
++
++基于最新 main 复核 #130，修复文本输入的缓存焦点和选区回退问题，验证后推送贡献者分支，评论 `LGTM. Thanks!` 并 Squash and merge。
++
++## 边界与风险
++
++- macOS auto 输入每次读取应用当前焦点，读取失败不使用缓存目标；写入前再次确认焦点与会话。
++- 优先 AXSelectedText，不要求 AXValue 同时可写。已尝试的写入失败不能再追加或重发文字。
++- AXSelectedText 不支持时，仅在值和选区均可写、读到有效 UTF-16 选区并复核文本/选区未变后，通过 AXValue 替换对应范围并恢复光标；否则保留现有进程定向键盘路径，不能盲目追加。
++- 空输入不删除选区，UTF-16 边界覆盖 emoji 和中文。显式 sky_key、Windows/Linux 不改变。
++- 使用真实 AppKit 文本框、文本区和 sheet，受控文本，不操作用户文档；不改变安装、权限或全局指针设置。
++
++## 验证与进度
++
++- [x] 读取 PR，合并最新 main（含 #118），无文本冲突。
++- [x] 修复回退边界并补单元测试。
++- [x] 真实 AppKit/native MCP 与 JS/CLI 输入回归、修复前负对照。
++- [x] Swift 全套、文档同步、history 与发布准备。
++- [x] 交付流程确定：提交并同步远端，评论 LGTM. Thanks!，以固定已验证 head 执行 Squash and merge 并确认结果。
++
++## 实测发现
++
++- 不支持 AXSelectedText 的 AppKit 控件在后台不一定接收 postToPid 键盘回退，因此补充按有效选区写 AXValue 并恢复光标的路径。
++- 原 PR 在 AX 当前焦点不可读时仍返回输入成功，负对照已复现；禁止缓存焦点回退。
++- UTF-16 替换需要显式拒绝拆开代理对，不能直接依赖 Swift String 范围转换。
++
++## 最终验证
++
++- Swift 406 项，9 skipped，0 failures。
++- 真实 AppKit 文本框/sheet、可控 AX 文本区、native MCP、Worker JS、CLI 全部通过；支持与不支持 SelectedText、中文/emoji/组合字符、连续输入、所有写入阶段拒绝、焦点丢失/变化均覆盖。
++- main 负对照错误追加，原 PR 负对照写入旧焦点；同一脚本的修复版通过。
++- 正常签名独立 release 构建成功，未改变安装或权限；未断言活跃桌面的前台/指针稳定性。
++- 跨平台旧追加语义另记技术债；本 PR 不更改 Windows/Linux 或 sky_key。
+diff --git a/docs/exec-plans/tech-debt-tracker.md b/docs/exec-plans/tech-debt-tracker.md
+index dcb1a87dc..210ab27e3 100644
+--- a/docs/exec-plans/tech-debt-tracker.md
++++ b/docs/exec-plans/tech-debt-tracker.md
+@@ -4,6 +4,7 @@
+ 
+ | 日期 | 区域 | 债务描述 | 为什么会存在 | 计划中的后续动作 |
+ | --- | --- | --- | --- | --- |
++| 2026-10-31 | 跨平台文本选区 | Linux 的 EditableText 路径仍在全文末尾插入；Windows 显式启用的 UIA ValuePattern 回退仍拼接当前值与输入。 | #130 修复的是 macOS AX 输入；代码审查发现另两条旧路径尚未统一，未在本轮改动或实测。 | 独立补实时焦点、选区替换、失败不重发及真实 GTK/WPF 回归，保留 Windows 默认禁用 UIA 文本回退的边界。 |
+ | 2026-10-31 | macOS 文件选择器遍历 | NSOpenPanel 列视图会暴露上层目录；较深的系统临时目录中，默认全树采集可能超过 native MCP 的 30 秒请求预算。 | #118 实测栈停留在逐节点 AX 读取和 visibleRows；合并前 main 的独立模态面板也复现超时。受控短路径目录的 12 组面板测试通过。 | 评审 AX 批读优化时补大目录回归，约束实际访问节点和耗时；不要仅增大超时。窄目标可先用 query。 |
+ | 2026-10-17 | 重复截图 | 请求截图时仍会返回未变化的画面。 | #101 已统一三个平台的显式采集开关；相同图像省略是独立能力。 | 评估按会话 / 应用 / 窗口隔离的精确图像去重；首帧、重置与强制返回必须明确，不能用 AX 未变推断画面未变，也不把去重当成跳过截图采集。 |
+ | 2026-04-17 | 普通 app AX snapshot | Finder 路径已经能拿到前台窗口子树并输出 window-relative frame，但当前还缺更多真实 app 回归样本，无法证明这套 rooting / traversal 对复杂 app 都稳定。 | 这一轮先把 Finder 这类真实 app 的坐标换算和窗口子树收敛好，再把 deterministic 回归继续留给 fixture。 | 增加 Safari / System Settings / Activity Monitor 等真实 app 样本验证，并继续收敛 `kAXMainWindowAttribute`、focused element parent chain 和多窗口回退策略。 |
+diff --git a/docs/histories/2026-10/20261023-0535-type-text-live-focus-selection.md b/docs/histories/2026-10/20261023-0535-type-text-live-focus-selection.md
+new file mode 100644
+index 000000000..d0eb0a847
+--- /dev/null
++++ b/docs/histories/2026-10/20261023-0535-type-text-live-focus-selection.md
+@@ -0,0 +1,50 @@
++## [2026-10-23 05:35] | Task: type_text 输入到当前焦点，并替换选中文本
++
++### Execution Context
++
++- Agent ID: `Claude Code`
++- Base Model: Claude Opus 5.5
++- Runtime: Claude Code CLI / macOS arm64
++
++### User Query
++
++> 把 fork 端到端运行中发现的 type_text 问题中通用的部分提交到上游：文字要进当前有焦点的元素，有选区时要替换选区。
++
++### Changes Overview
++
++- `typeText` 先读应用当前的 `AXFocusedUIElement`，读不到才用快照里的 `focusedElement`。快照是上一次读取时的焦点；之后的按键（⌘S 弹出保存面板、⌘L）会移走焦点，原来文字会写进面板下面的文档。
++- `typeTextBySettingFocusedValueIfAvailable` 在有选区、或插入点不在末尾时，设置 `kAXSelectedTextAttribute`，像真实按键一样替换选区 / 在插入点插入；否则仍是原来的 base value + text。原来 ⌘A 后输入会把文字追加到全文末尾。
++- 两个辅助函数改为接收元素而不是快照。
++
++### Design Intent
++
++不改键盘回退路径，只改选哪个元素、以及 AX 设值时写到哪里。`kAXSelectedTextAttribute` 不可设或设置失败时回到原逻辑，占位符处理不变。
++
++### Files Modified
++
++- `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift`
++
++### Validation
++
++- 一个从不激活、窗口在最底层的 AppKit 探针（`NSTextView` 内容 "hello world" 选中 "hello" 并持有焦点，另有一个 `NSTextField`；收到 SIGUSR1 时焦点移到 field）。进程内 `mcp`：`get_app_state` → `type_text "X"` → 发 SIGUSR1 → `type_text "Y"`：
++  - origin/main：text view "hello worldX"，然后 "hello worldXY"，field 为空。
++  - 本分支：text view "X world"，field "Y"，text view 不变。
++  - 两次前台应用均未改变。
++- fork 端到端运行中在 TextEdit 验证：⌘A 后输入 X 得到 "X"；Left 后输入 < 插入在插入点。
++- `swift test`（跳过 `CursorWindowFollowTests`）：374 项，7 项跳过，0 失败。
++
++
++### 2026-10-31：合并前复核与补修
++
++- 合并最新 main（含 #118），保留原贡献者提交。
++- 删除当前焦点读取失败时的缓存回退；写入前再次核对同一焦点与可用会话，读取用应用对象的局部超时，不修改全局 AX 超时。
++- AXSelectedText 可写时直接替换选区，不再要求 AXValue 同时可写，也覆盖末尾插入。
++- 不支持 AXSelectedText 时，在全文和有效选区可读、AXValue 与选区均可写的条件下，核对内容未变，再按 UTF-16 范围替换并恢复光标。拒绝越界、负数和拆开的代理对，保留组合字符与空白。
++- 已尝试的写入失败直接返回错误；全文已写入但恢复光标失败也明确报告，绝不再追加或换键盘路径重复发送。其余仅支持键盘的可编辑目标仍走既有进程定向路径，交付效果依赖应用。
++- 原生 MCP/CLI 的空文本继续被参数校验拒绝；直接调用 service 的空字符串不删除选区。
++- 新增 AppKit 文本输入 fixture 和 native MCP/Worker JS/CLI smoke。真实 NSTextField 与 sheet 验证焦点变化；NSTextView 的 AX 属性桥接注入不可写、拒绝写入与检查期间焦点变化，实际文本和写入次数由独立进程记录。
++- 同步架构、发布记录和执行计划。代码审查发现 Linux / Windows 可选 UIA 路径的相似追加逻辑，另记跨平台技术债，不将 macOS 验证推广到其他平台。
++
++验证：真实输入 smoke 全部通过，包括中文/emoji、连续输入、只可写 SelectedText、按范围写 Value、选区/全文/光标写入失败、实时焦点缺失/切换、CLI 与 Worker JS。Swift 全套 406 项（9 skipped）通过；main 负对照得到 hello worldX，原 PR 负对照在不可读焦点下仍将旧控件写成 WRONG world。Node 语法、make check-docs 和 git diff --check 通过。
++
++限制：不改变 sky_key；未覆盖所有第三方富文本编辑器或键盘事件的后台接收能力；活跃桌面不声称前台/物理指针完全不变。测试使用独立正常签名制品和现有权限，不操作用户文档。
+diff --git a/docs/releases/feature-release-notes.md b/docs/releases/feature-release-notes.md
+index a2831dab1..f2dfa7f48 100644
+--- a/docs/releases/feature-release-notes.md
++++ b/docs/releases/feature-release-notes.md
+@@ -4,6 +4,7 @@
+ 
+ | 日期 | 功能域 | 用户价值 | 变更摘要 |
+ | --- | --- | --- | --- |
++| 2026-10-31 | macOS 文本输入 | 焦点切到另一个输入框或 sheet 后，文字写入当前目标；输入替换选区并跟随光标，不再总是追加到末尾。 | 优先 AXSelectedText；不可用时按有效 UTF-16 选区替换可写 AXValue 并恢复光标。读不到焦点或写入失败时不回退到旧目标、不重复发送。补真实 AppKit、CLI 与 JS 回归。 |
+ | 2026-10-31 | Locked Use 公证票据与诊断 | 安装组件随包携带公证票据，并可在不锁屏的情况下复现首次认证加载延迟。 | 修复仅给外层 App 附票据和 npm 提前打包的缺口：先公证并 staple 安装组件，再重签、公证外层 App，刷新全部制品；新增冷 / 热调用诊断和分发回归。安装后的解锁改善仍需正式构建实测。 |
+ | 2026-10-30 | 虚拟显示器显式启用 | 默认不向模型提供虚拟显示器参数，避免意外改变显示器布局。 | 新增 `virtualDisplay.enabled=false` 与环境覆盖；关闭时隐藏 schema/JS/遮挡提示，在运行入口和底层阻止创建，保留恢复与结束清理。 |
+ | 2026-10-29 | macOS 权限引导定位 | 已有辅助功能权限时，拖拽引导紧贴目标权限列表，更容易看清拖放方向；首次未授权时继续跟随设置窗口底边。 | 优先使用上方列表的增删控件容器定位，读不到时自动退回窗口锚点；后台有界读取 AX，跳过应用行。 |
+diff --git a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift
+index fe366c1cc..64da68fbf 100644
+--- a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift
++++ b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift
+@@ -348,6 +348,22 @@ func screenshotPixelToWindowPoint(
+     )
+ }
+ 
++/// AX ranges use UTF-16. Reject unavailable, out-of-bounds or split-surrogate ranges.
++func typedTextReplacement(value: String, selection: CFRange, text: String) -> (value: String, caret: Int)? {
++    let units = Array(value.utf16)
++    guard selection.location >= 0, selection.location <= units.count,
++          selection.length >= 0, selection.length <= units.count - selection.location
++    else { return nil }
++    let end = selection.location + selection.length
++    func splitsSurrogate(_ offset: Int) -> Bool {
++        offset > 0 && offset < units.count
++            && (0xD800...0xDBFF).contains(units[offset - 1]) && (0xDC00...0xDFFF).contains(units[offset])
++    }
++    guard !splitsSurrogate(selection.location), !splitsSurrogate(end) else { return nil }
++    let range = NSRange(location: selection.location, length: selection.length)
++    return ((value as NSString).replacingCharacters(in: range, with: text), selection.location + text.utf16.count)
++}
++
+ let nonSettableSetValueErrorMessage = "Cannot set a value for an element that is not settable"
+ 
+ func setValueAttributeIsSettable(result: AXError, settable: Bool, attribute: String) throws -> Bool {
+@@ -947,6 +963,8 @@ public final class ComputerUseService {
+             return try actionResult(for: query)
+         }
+ 
++        if text.isEmpty { return try actionResult(for: query) }
++
+         if keyMethod == .skyKey {
+             let target = try skyKeyTarget(for: snapshot)
+             try InputSimulation.typeTextWithSkyLight(text, windowID: target.windowID, pid: target.pid)
+@@ -956,19 +974,34 @@ public final class ComputerUseService {
+             )
+         }
+ 
+-        if try typeTextBySettingFocusedValueIfAvailable(text, in: snapshot) {
++        // The focus now, not at the snapshot's read: a key since then (⌘S opening a save sheet,
++        // ⌘L) moves it, and text meant for the sheet went into the document under it.
++        guard let focused = Self.focusedElement(pid: snapshot.app.pid) else {
++            throw ComputerUseError.stateUnavailable("type_text could not read the app's current focused element. Focus a text entry area and try again.")
++        }
++        if try typeTextUsingAccessibility(text, on: focused, pid: snapshot.app.pid) {
+             pauseBeforeReadBack(0.1)
+             return try actionResult(for: query)
+         }
+ 
+-        guard try canTypeTextUsingKeyboardFallback(in: snapshot) else {
++        guard canTypeTextUsingKeyboardFallback(on: focused) else {
+             throw ComputerUseError.stateUnavailable("type_text requires a focused editable text element. Click a text entry area first, or use set_value on a settable text element.")
+         }
+ 
++        try requireCurrentTextFocus(focused, pid: snapshot.app.pid)
+         try InputSimulation.typeText(text, pid: snapshot.app.pid)
+         return try actionResult(for: query)
+     }
+ 
++    private static func focusedElement(pid: pid_t) -> AXUIElement? {
++        var focused: CFTypeRef?
++        let appElement = AXUIElementCreateApplication(pid)
++        AXUIElementSetMessagingTimeout(appElement, 0.2)
++        guard AXUIElementCopyAttributeValue(appElement, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
++              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
++        return (focused as! AXUIElement)
++    }
++
+     public func pressKey(app query: String, key: String, keyMethod: KeyMethod = .auto) throws -> ToolCallResult {
+         let snapshot = try currentSnapshot(for: query)
+         if snapshot.mode == .fixture {
+@@ -1845,33 +1878,76 @@ public final class ComputerUseService {
+         }
+     }
+ 
+-    private func typeTextBySettingFocusedValueIfAvailable(_ text: String, in snapshot: AppSnapshot) throws -> Bool {
+-        guard let element = snapshot.focusedElement else {
+-            return false
+-        }
+-
+-        guard try isSettableForSetValue(element: element, attribute: kAXValueAttribute) else {
+-            return false
+-        }
+-
+-        let baseValue = editableBaseValue(for: element)
++    private func requireCurrentTextFocus(_ element: AXUIElement, pid: pid_t) throws {
+         try requireUsableComputerUseSession()
+-        let result = AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, (baseValue + text) as CFString)
+-        switch result {
+-        case .success:
+-            return true
+-        case .failure, .attributeUnsupported, .actionUnsupported, .cannotComplete, .noValue, .invalidUIElement, .illegalArgument:
+-            return false
+-        default:
+-            throw ComputerUseError.message("AXUIElementSetAttributeValue failed with \(result.rawValue)")
++        guard let current = Self.focusedElement(pid: pid), CFEqual(element, current) else {
++            throw ComputerUseError.stateUnavailable("type_text focus changed before input. Read the app state and try again.")
++        }
++    }
++
++    private func selectedRange(of element: AXUIElement) -> CFRange? {
++        var raw: CFTypeRef?
++        var range = CFRange()
++        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &raw) == .success,
++              let raw, CFGetTypeID(raw) == AXValueGetTypeID(),
++              AXValueGetType(raw as! AXValue) == .cfRange,
++              AXValueGetValue(raw as! AXValue, .cfRange, &range) else { return nil }
++        return range
++    }
++
++    private func typeTextUsingAccessibility(_ text: String, on element: AXUIElement, pid: pid_t) throws -> Bool {
++        let attribute: String
++        let value: String
++        var caret: Int?
++        // SelectedText preserves the selection/caret and rich text. It can be
++        // writable even when replacing the entire AXValue is not supported.
++        if isSettable(element: element, attribute: kAXSelectedTextAttribute) {
++            attribute = kAXSelectedTextAttribute
++            value = text
++        } else {
++            let valueWritable = isSettable(element: element, attribute: kAXValueAttribute)
++            let rangeWritable = isSettable(element: element, attribute: kAXSelectedTextRangeAttribute)
++            let originalValue = stringValue(of: element, attribute: kAXValueAttribute)
++            let currentSelection = selectedRange(of: element)
++            if inputFallbackDebugEnabled(environment: ProcessInfo.processInfo.environment) {
++                fputs("[open-computer-use] type_text value_writable=\(valueWritable) range_writable=\(rangeWritable) value_readable=\(originalValue != nil) selection_readable=\(currentSelection != nil)\n", stderr)
++            }
++            guard valueWritable, rangeWritable, let original = originalValue, let selection = currentSelection else { return false }
++            // Retain placeholder handling, but never splice a range into a
++            // synthesized descendant string that differs from the reported value.
++            let editable = editableBaseValue(for: element)
++            let base = editable.isEmpty && !normalizeEditablePlaceholderText(original).isEmpty ? editable : original
++            guard let replacement = typedTextReplacement(value: base, selection: selection, text: text) else { return false }
++            guard stringValue(of: element, attribute: kAXValueAttribute) == original,
++                  let current = selectedRange(of: element), current.location == selection.location, current.length == selection.length
++            else { throw ComputerUseError.stateUnavailable("type_text text or selection changed before input. Read the app state and try again.") }
++            attribute = kAXValueAttribute
++            value = replacement.value
++            caret = replacement.caret
++        }
++
++        try requireCurrentTextFocus(element, pid: pid)
++        let result = AXUIElementSetAttributeValue(element, attribute as CFString, value as CFString)
++        guard result == .success else {
++            // A failed/timed-out write may already have changed the control.
++            // Never append or resend the same input through another path.
++            throw ComputerUseError.message("type_text AXUIElementSetAttributeValue(\(attribute)) failed with \(result.rawValue). Read the current text before retrying.")
++        }
++        if let caret {
++            try requireCurrentTextFocus(element, pid: pid)
++            guard stringValue(of: element, attribute: kAXValueAttribute) == value else {
++                throw ComputerUseError.stateUnavailable("type_text value changed after writing; caret was not moved. Read the current text before retrying.")
++            }
++            var range = CFRange(location: caret, length: 0)
++            guard let axRange = AXValueCreate(.cfRange, &range),
++                  AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, axRange) == .success,
++                  let applied = selectedRange(of: element), applied.location == caret, applied.length == 0
++            else { throw ComputerUseError.stateUnavailable("type_text wrote the text but could not restore the caret. Read the current text before retrying.") }
+         }
++        return true
+     }
+ 
+-    private func canTypeTextUsingKeyboardFallback(in snapshot: AppSnapshot) throws -> Bool {
+-        guard let element = snapshot.focusedElement else {
+-            return false
+-        }
+-
++    private func canTypeTextUsingKeyboardFallback(on element: AXUIElement) -> Bool {
+         let role = stringValue(of: element, attribute: kAXRoleAttribute)
+         let roleDescription = role.flatMap {
+             stringValue(of: element, attribute: kAXRoleDescriptionAttribute) ?? humanizedRoleDescription(for: $0)
+@@ -1879,7 +1955,7 @@ public final class ComputerUseService {
+         return canUseKeyboardTextFallback(
+             role: role,
+             roleDescription: roleDescription,
+-            isValueSettable: try isSettableForSetValue(element: element, attribute: kAXValueAttribute)
++            isValueSettable: isSettable(element: element, attribute: kAXValueAttribute)
+         )
+     }
+ 
+diff --git a/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/OpenComputerUseKitTests.swift b/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/OpenComputerUseKitTests.swift
+index 5cb7dfbca..af8f0f5c1 100644
+--- a/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/OpenComputerUseKitTests.swift
++++ b/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/OpenComputerUseKitTests.swift
+@@ -1043,6 +1043,26 @@ final class OpenComputerUseKitTests: XCTestCase {
+         XCTAssertFalse(isSnapshotRootRole(nil))
+     }
+ 
++    func testTypeTextReplacementPreservesUTF16SelectionAndCaret() throws {
++        let replaced = try XCTUnwrap(typedTextReplacement(value: "中🙂文e\u{301}", selection: CFRange(location: 1, length: 2), text: "新🚀"))
++        XCTAssertEqual(replaced.value, "中新🚀文e\u{301}")
++        XCTAssertEqual(replaced.caret, 4)
++        XCTAssertEqual(typedTextReplacement(value: "e\u{301}", selection: CFRange(location: 1, length: 1), text: "X")?.value, "eX")
++        XCTAssertEqual(typedTextReplacement(value: "  ", selection: CFRange(location: 0, length: 0), text: "X")?.value, "X  ")
++        XCTAssertEqual(typedTextReplacement(value: "abc", selection: CFRange(location: 1, length: 0), text: "X")?.value, "aXbc")
++        XCTAssertEqual(typedTextReplacement(value: "abc", selection: CFRange(location: 3, length: 0), text: "X")?.caret, 4)
++        XCTAssertEqual(typedTextReplacement(value: "abc", selection: CFRange(location: 0, length: 3), text: "X")?.value, "X")
++        XCTAssertEqual(typedTextReplacement(value: "", selection: CFRange(location: 0, length: 0), text: "X")?.value, "X")
++    }
++
++    func testTypeTextReplacementRejectsInvalidSelection() {
++        for range in [CFRange(location: -1, length: 0), CFRange(location: 4, length: 0),
++                      CFRange(location: 2, length: 2), CFRange(location: 0, length: -1),
++                      CFRange(location: 1, length: Int.max), CFRange(location: 1, length: 1)] {
++            XCTAssertNil(typedTextReplacement(value: "🙂x", selection: range, text: "X"))
++        }
++    }
++
+     func testKeyboardTextFallbackRejectsPlainWebArea() {
+         XCTAssertFalse(
+             canUseKeyboardTextFallback(
+diff --git a/scripts/tests/fixtures/MacOSTextInputFixture.swift b/scripts/tests/fixtures/MacOSTextInputFixture.swift
+new file mode 100644
+index 000000000..d60d92fd2
+--- /dev/null
++++ b/scripts/tests/fixtures/MacOSTextInputFixture.swift
+@@ -0,0 +1,142 @@
++import AppKit
++
++final class TextInputApplication: NSApplication {
++    var hideFocus = false
++    override func accessibilityAttributeValue(_ attribute: NSAccessibility.Attribute) -> Any? {
++        if attribute == .focusedUIElement && hideFocus { return nil }
++        return super.accessibilityAttributeValue(attribute)
++    }
++}
++// The legacy attribute bridge lets a real NSTextView expose deliberately
++// restricted capabilities and reject writes without replacing the AX client.
++final class ProbeTextView: NSTextView {
++    var valueWritable = true
++    var selectedWritable = true
++    var rejectSelectedWrite = false
++    var rejectValueWrite = false
++    var rejectCaretWrite = false
++    var valueWrites = 0
++    var selectedWrites = 0
++    var moveFocusOnProbe = false
++    var moveFocus: (() -> Void)?
++    override func accessibilityAttributeValue(_ attribute: NSAccessibility.Attribute) -> Any? {
++        if attribute == .value { return string }
++        if attribute == .selectedTextRange { return NSValue(range: selectedRange()) }
++        return super.accessibilityAttributeValue(attribute)
++    }
++    override func accessibilityIsAttributeSettable(_ attribute: NSAccessibility.Attribute) -> Bool {
++        if attribute == .value { return valueWritable }
++        if attribute == .selectedTextRange { return true }
++        if attribute == .selectedText {
++            if moveFocusOnProbe { moveFocusOnProbe = false; moveFocus?() }
++            return selectedWritable
++        }
++        return super.accessibilityIsAttributeSettable(attribute)
++    }
++    override func accessibilitySetValue(_ value: Any?, forAttribute attribute: NSAccessibility.Attribute) {
++        if attribute == .value, let value = value as? String {
++            valueWrites += 1
++            if rejectValueWrite {
++                NSException(name: .invalidArgumentException, reason: "Fixture rejects value writes", userInfo: nil).raise()
++                return
++            }
++            string = value
++        } else if attribute == .selectedTextRange, let value = value as? NSValue {
++            if rejectCaretWrite {
++                NSException(name: .invalidArgumentException, reason: "Fixture rejects caret writes", userInfo: nil).raise()
++                return
++            }
++            setSelectedRange(value.rangeValue)
++        } else if attribute == .selectedText, let value = value as? String {
++            selectedWrites += 1
++            if rejectSelectedWrite {
++                NSException(name: .invalidArgumentException, reason: "Fixture rejects selected text writes", userInfo: nil).raise()
++                return
++            }
++            insertText(value, replacementRange: selectedRange())
++        } else {
++            super.accessibilitySetValue(value, forAttribute: attribute)
++        }
++    }
++}
++final class Controller {
++    let app: TextInputApplication
++    let window = NSWindow(contentRect: NSRect(x: 180, y: 180, width: 500, height: 330),
++        styleMask: [.titled], backing: .buffered, defer: false)
++    let view = ProbeTextView(frame: NSRect(x: 20, y: 100, width: 460, height: 190))
++    let field = NSTextField(frame: NSRect(x: 20, y: 40, width: 460, height: 30))
++    let sheetField = NSTextField(frame: NSRect(x: 20, y: 45, width: 320, height: 30))
++    var sheet: NSPanel?
++    let stateURL = URL(fileURLWithPath: CommandLine.arguments[1])
++    let commandURL = URL(fileURLWithPath: CommandLine.arguments[2])
++    var serial = 0
++    var target = "view"
++    init(app: TextInputApplication) {
++        self.app = app
++        window.title = "OCU Text Input Fixture"
++        window.isReleasedWhenClosed = false
++        view.isRichText = false
++        view.setAccessibilityLabel("Document input")
++        field.setAccessibilityLabel("Secondary input")
++        sheetField.setAccessibilityLabel("Sheet input")
++        window.contentView!.addSubview(view)
++        window.contentView!.addSubview(field)
++        view.moveFocus = { [weak self] in
++            guard let self else { return }
++            self.window.makeFirstResponder(self.field)
++        }
++        window.makeKeyAndOrderFront(nil)
++        Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [self] _ in tick() }
++    }
++    func tick() {
++        if let data = try? Data(contentsOf: commandURL),
++           let cmd = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
++           let next = cmd["serial"] as? Int, next != serial {
++            if cmd["reset"] as? Bool == true {
++                if let sheet { window.endSheet(sheet); sheet.orderOut(nil); self.sheet = nil }
++                view.valueWritable = true; view.selectedWritable = true; view.rejectSelectedWrite = false; view.rejectValueWrite = false; view.rejectCaretWrite = false; view.moveFocusOnProbe = false
++                view.string = "hello world"; field.stringValue = "untouched"; sheetField.stringValue = "save.txt"
++                view.valueWrites = 0; view.selectedWrites = 0
++            }
++            if let flag = cmd["valueWritable"] as? Bool { view.valueWritable = flag }
++            if let flag = cmd["selectedWritable"] as? Bool { view.selectedWritable = flag }
++            if let flag = cmd["rejectSelectedWrite"] as? Bool { view.rejectSelectedWrite = flag }
++            if let flag = cmd["rejectValueWrite"] as? Bool { view.rejectValueWrite = flag }
++            if let flag = cmd["rejectCaretWrite"] as? Bool { view.rejectCaretWrite = flag }
++            if let flag = cmd["moveFocusOnProbe"] as? Bool { view.moveFocusOnProbe = flag }
++            app.hideFocus = cmd["target"] as? String == "none"
++            target = cmd["target"] as? String ?? "view"
++            if target == "sheet" && sheet == nil {
++                let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 130),
++                    styleMask: [.titled], backing: .buffered, defer: false)
++                panel.isReleasedWhenClosed = false
++                panel.contentView!.addSubview(sheetField)
++                window.beginSheet(panel)
++                sheet = panel
++            }
++            let owner = target == "sheet" ? sheet! : window
++            let input: NSView = target == "field" ? field : target == "sheet" ? sheetField : view
++            if let text = cmd["text"] as? String {
++                if input === view { view.string = text } else { (input as! NSTextField).stringValue = text }
++            }
++            owner.makeFirstResponder(input)
++            if let range = cmd["selection"] as? [Int], range.count == 2 {
++                let selection = NSRange(location: range[0], length: range[1])
++                if input === view { view.setSelectedRange(selection) }
++                else { (input as! NSTextField).currentEditor()?.selectedRange = selection }
++            }
++            serial = next
++        }
++        let range = view.selectedRange()
++        let data = try! JSONSerialization.data(withJSONObject: [
++            "serial": serial, "view": view.string, "field": field.stringValue, "sheet": sheetField.stringValue,
++            "selection": [range.location, range.length], "target": target,
++            "valueWrites": view.valueWrites, "selectedWrites": view.selectedWrites])
++        try? data.write(to: stateURL, options: .atomic)
++    }
++}
++let app = TextInputApplication.shared as! TextInputApplication
++app.setActivationPolicy(.accessory)
++let controller = Controller(app: app)
++Timer.scheduledTimer(withTimeInterval: 240, repeats: false) { _ in app.terminate(nil) }
++app.run()
+diff --git a/scripts/tests/macos-text-input-smoke.mjs b/scripts/tests/macos-text-input-smoke.mjs
+new file mode 100644
+index 000000000..7100720db
+--- /dev/null
++++ b/scripts/tests/macos-text-input-smoke.mjs
+@@ -0,0 +1,176 @@
++#!/usr/bin/env node
++// Uses only fixture-owned text, real AppKit controls and the ordinary native/JS/CLI entry points.
++import assert from 'node:assert/strict';
++import { spawn, spawnSync } from 'node:child_process';
++import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
++import path from 'node:path';
++import { fileURLToPath } from 'node:url';
++import { JsonLinePeer, WorkerJavaScriptSession } from '../node-repl/open-computer-use-repl.mjs';
++assert.equal(process.platform, 'darwin');
++assert.ok(process.argv[2], 'Pass the normally signed OCU executable');
++const nativePath = path.resolve(process.argv[2]);
++const root = mkdtempSync('/tmp/ocu-text-input-');
++const statePath = path.join(root, 'state.json');
++const commandPath = path.join(root, 'command.json');
++const fixturePath = path.join(root, 'OCUTextInputFixture');
++const appName = 'OCUTextInputFixture';
++const env = {...process.env, OPEN_COMPUTER_USE_DISABLE_APP_AGENT_PROXY:'1',
++  OPEN_COMPUTER_USE_DEBUG_INPUT_FALLBACKS:'1', OPEN_COMPUTER_USE_VISUAL_CURSOR:'0', OPEN_COMPUTER_USE_ACTION_READ_BACK:'0',
++  OPEN_COMPUTER_USE_ALLOW_GLOBAL_POINTER_FALLBACKS:'0', OPEN_COMPUTER_USE_CONFIG_FILE:path.join(root,'config.json')};
++writeFileSync(env.OPEN_COMPUTER_USE_CONFIG_FILE, '{}');
++const state = () => JSON.parse(readFileSync(statePath, 'utf8'));
++const text = result => result.content.filter(x => x.type === 'text').map(x => x.text).join('\n');
++const sleep = ms => new Promise(r => setTimeout(r, ms));
++let native, fixture, worker, serial = 0, fixtureErrors = '';
++async function waitFor(predicate) {
++  const deadline = Date.now() + 5000;
++  while (!predicate()) { assert.ok(Date.now() < deadline, `Fixture timeout: ${existsSync(statePath) ? JSON.stringify(state()) : fixtureErrors}`); await sleep(30); }
++}
++async function configure(args) {
++  writeFileSync(commandPath, JSON.stringify({serial:++serial,...args}));
++  await waitFor(() => state().serial === serial);
++  await sleep(80);
++}
++async function call(name, args, error = false) {
++  const result = await native.request('tools/call', {name,arguments:{app:appName,...args}});
++  assert.equal(!!result.isError, error, text(result));
++  return result;
++}
++async function observe() { await call('get_app_state', {include_screenshot:false}); }
++async function reset(args = {}) {
++  await configure({reset:true,target:'view',selection:[0,5],...args});
++  await observe();
++}
++async function expectView(value) { await waitFor(() => state().view === value); }
++try {
++  const build = spawnSync('swiftc', [fileURLToPath(new URL('./fixtures/MacOSTextInputFixture.swift', import.meta.url)), '-o',fixturePath], {encoding:'utf8'});
++  assert.equal(build.status,0,build.stderr);
++  fixture = spawn(fixturePath,[statePath,commandPath],{stdio:['ignore','ignore','pipe']});
++  fixture.stderr.on('data',data=>{fixtureErrors+=data.toString();});
++  await waitFor(()=>existsSync(statePath));
++  native = new JsonLinePeer({command:nativePath,args:['mcp'],env});
++  await native.initialize();
++  await reset();
++  await call('type_text',{text:'X'});
++  await expectView('X world');
++  console.log('Selection replacement passed.');
++
++  await reset();
++  await call('type_text',{text:''},true);
++  await sleep(150);
++  assert.equal(state().view,'hello world','Empty input deleted the selection');
++  assert.deepEqual(state().selection,[0,5]);
++  console.log('Empty native input is rejected without changing the selection.');
++
++  await reset({text:'中🙂文e\u0301尾',selection:[1,2]});
++  await call('type_text',{text:'新🚀'});
++  await expectView('中新🚀文e\u0301尾');
++  await call('type_text',{text:'!'});
++  await expectView('中新🚀!文e\u0301尾');
++  await reset({text:'中🙂文',selection:[3,0]});
++  await call('type_text',{text:'<'});
++  await expectView('中🙂<文');
++  console.log('Unicode replacement, caret insertion and consecutive typing passed.');
++
++  await reset();
++  await configure({target:'field',text:'field',selection:[0,5]});
++  await call('type_text',{text:'Y'});
++  await waitFor(()=>state().field==='Y');
++  assert.equal(state().view,'hello world');
++  await configure({target:'sheet',selection:[0,4]});
++  await call('type_text',{text:'新名'});
++  await waitFor(()=>state().sheet==='新名.txt');
++  assert.equal(state().view,'hello world');
++  assert.equal(state().field,'Y');
++  console.log('Live focus follows a field and a sheet without refreshing the snapshot.');
++
++  await reset();
++  await configure({target:'none'});
++  const noFocus = await call('type_text',{text:'WRONG'},true);
++  assert.match(text(noFocus),/current focused|focus/i);
++  assert.equal(state().view,'hello world');
++  assert.equal(state().valueWrites,0);
++  assert.equal(state().selectedWrites,0);
++  console.log('Unavailable live focus refuses input without using cached focus.');
++
++  await reset({valueWritable:false});
++  await call('type_text',{text:'Selected only'});
++  await expectView('Selected only world');
++  assert.equal(state().valueWrites,0);
++  assert.equal(state().selectedWrites,1);
++  console.log('AXSelectedText works without writable AXValue.');
++
++  await reset({selectedWritable:false});
++  await call('type_text',{text:'K'});
++  await expectView('K world');
++  assert.equal(state().valueWrites,1);
++  assert.deepEqual(state().selection,[1,0]);
++  await reset({selectedWritable:false,selection:[11,0]});
++  await call('type_text',{text:'1'});
++  await expectView('hello world1');
++  await call('type_text',{text:'2'});
++  await expectView('hello world12');
++  await reset({selectedWritable:false,text:'中🙂文e\u0301尾',selection:[1,2]});
++  await call('type_text',{text:'新🚀'});
++  await expectView('中新🚀文e\u0301尾');
++  assert.deepEqual(state().selection,[4,0]);
++  await call('type_text',{text:'!'});
++  await expectView('中新🚀!文e\u0301尾');
++  console.log('Value fallback preserves selection, Unicode and caret across consecutive calls.');
++
++  for (const failure of ['rejectValueWrite','rejectCaretWrite']) {
++    await reset({selectedWritable:false,[failure]:true});
++    const rejected = await call('type_text',{text:'ONCE'},true);
++    assert.match(text(rejected),/before retrying/);
++    await sleep(150);
++    assert.equal(state().valueWrites,1);
++    assert.equal(state().selectedWrites,0);
++    assert.equal(state().view,failure==='rejectValueWrite' ? 'hello world' : 'ONCE world');
++  }
++  console.log('Value/caret write failures are reported without a second input attempt.');
++
++  await reset();
++  await configure({target:'view',rejectSelectedWrite:true,selection:[0,5]});
++  const failedWrite = await call('type_text',{text:'NO RETRY'},true);
++  assert.match(text(failedWrite),/AXSelectedText|before retrying/);
++  await sleep(200);
++  assert.equal(fixture.exitCode,null,'Failure injection must not crash the receiver');
++  assert.equal(state().view,'hello world');
++  assert.equal(state().selectedWrites,1,'Selected-text write was retried');
++  assert.equal(state().valueWrites,0,'Failed write fell back to full-value append');
++  console.log('Failed selected-text write does not append or resend.');
++
++  await reset();
++  await configure({target:'view',moveFocusOnProbe:true,selection:[0,5]});
++  const changed = await call('type_text',{text:'WRONG'},true);
++  assert.match(text(changed),/focus changed/i);
++  assert.equal(state().view,'hello world');
++  assert.equal(state().field,'untouched');
++  console.log('Focus change during capability lookup is rejected before writing.');
++
++  await reset();
++  worker = new WorkerJavaScriptSession({native});
++  const js = await worker.run(`var textApp = await cua.getApp(${JSON.stringify(appName)}, {initialState:false}); await textApp.typeText("JS");`);
++  assert.equal(js.isError,false,text(js));
++  await expectView('JS world');
++  await reset();
++  const cli = spawnSync(nativePath,['call','type_text','--args',JSON.stringify({app:appName,text:'CLI'})],{env,encoding:'utf8',timeout:15000});
++  assert.equal(cli.status,0,cli.stderr);
++  assert.equal(!!JSON.parse(cli.stdout).isError,false,cli.stdout);
++  await expectView('CLI world');
++  console.log('Worker JS and CLI both preserve selection semantics.');
++  console.log('Real AppKit text-input smoke passed; active-desktop foreground/pointer stability not asserted.');
++} catch(error) {
++  await sleep(150);
++  console.error(native?.stderr,fixtureErrors);
++  if(existsSync(statePath)) console.error(state());
++  throw error;
++} finally {
++  await worker?.close();
++  native?.close();
++  if(fixture && fixture.exitCode===null) {
++    fixture.kill('SIGTERM');
++    await new Promise(resolve=>{const timer=setTimeout(()=>{fixture.kill('SIGKILL');resolve();},2000);fixture.once('exit',()=>{clearTimeout(timer);resolve();});});
++  }
++  rmSync(root,{recursive:true,force:true});
++}

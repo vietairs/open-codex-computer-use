@@ -1,0 +1,19 @@
+[
+  {
+    "tool": "get_app_state",
+    "args": {
+      "app": "TextEdit",
+      "include_screenshot": true
+    }
+  },
+  {
+    "tool": "drag",
+    "args": {
+      "app": "TextEdit",
+      "from_x": "FROM_X",
+      "from_y": "FROM_Y",
+      "to_x": "TO_X",
+      "to_y": "TO_Y"
+    }
+  }
+]

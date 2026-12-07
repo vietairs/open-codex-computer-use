@@ -1,0 +1,1 @@
+original="\n" base="\n" sel=0,0 expected="smoke text 1\n" got="Optional(\"smoke text 1\")" scalars=73 6d 6f 6b 65 20 74 65 78 74 20 31

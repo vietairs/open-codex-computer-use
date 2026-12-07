@@ -1,0 +1,10 @@
+=== run 1
+post_keys len=12
+route=postKeysToProcess focus=Optional(OpenComputerUseKit.TypeTextFocus(isValueSettable: true, acceptsKeyboardText: true, isSelectedTextSettable: true, isSecure: false))
+post_keys len=1
+route=postKeysToProcess focus=Optional(OpenComputerUseKit.TypeTextFocus(isValueSettable: true, acceptsKeyboardText: true, isSelectedTextSettable: true, isSecure: false))
+=== run 2
+post_keys len=12
+route=postKeysToProcess focus=Optional(OpenComputerUseKit.TypeTextFocus(isValueSettable: true, acceptsKeyboardText: true, isSelectedTextSettable: true, isSecure: false))
+post_keys len=1
+route=postKeysToProcess focus=Optional(OpenComputerUseKit.TypeTextFocus(isValueSettable: true, acceptsKeyboardText: true, isSelectedTextSettable: true, isSecure: false))

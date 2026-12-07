@@ -1,0 +1,29 @@
+[
+  {
+    "tool": "get_app_state",
+    "args": {
+      "app": "SlowClickFixture"
+    }
+  },
+  {
+    "tool": "click",
+    "args": {
+      "app": "SlowClickFixture",
+      "element_index": "FAST_INDEX"
+    }
+  },
+  {
+    "tool": "get_app_state",
+    "args": {
+      "app": "SlowClickFixture"
+    }
+  },
+  {
+    "tool": "click",
+    "args": {
+      "app": "SlowClickFixture",
+      "element_index": "FAST_INDEX",
+      "click_count": 2
+    }
+  }
+]

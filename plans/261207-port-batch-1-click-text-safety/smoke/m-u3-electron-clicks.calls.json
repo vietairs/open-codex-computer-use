@@ -1,0 +1,28 @@
+[
+  {
+    "tool": "get_app_state",
+    "args": {
+      "app": "Lark"
+    }
+  },
+  {
+    "tool": "click",
+    "args": {
+      "app": "Lark",
+      "element_index": "BUTTON_INDEX"
+    }
+  },
+  {
+    "tool": "get_app_state",
+    "args": {
+      "app": "Lark"
+    }
+  },
+  {
+    "tool": "click",
+    "args": {
+      "app": "Lark",
+      "element_index": "CONVERSATION_ROW_INDEX"
+    }
+  }
+]

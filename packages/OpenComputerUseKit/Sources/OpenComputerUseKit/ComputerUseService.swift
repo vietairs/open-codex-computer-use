@@ -47,16 +47,6 @@ struct ActionContext {
     }
 }
 
-/// The element `type_text` writes to. A batch reads focus live because an earlier step may have moved it; a single
-/// action keeps using the focus its snapshot recorded (`liveFocus` is not called).
-func typingTargetElement(
-    context: ActionContext,
-    snapshotFocus: AXUIElement?,
-    liveFocus: () -> AXUIElement?
-) -> AXUIElement? {
-    context.isBatchStep ? liveFocus() : snapshotFocus
-}
-
 /// Geometry for one batch step, taken from the live window and the live element frame and never from the pinned
 /// snapshot: the pinned values may be stale after an earlier step, and a stale frame would click the wrong place.
 /// When x/y coordinates are scaled by the screenshot pinned at batch start, that image only describes the window
@@ -1017,7 +1007,7 @@ public final class ComputerUseService {
         }
 
         if let elementIndex {
-            let record = try lookupElement(snapshot: snapshot, index: elementIndex)
+            let record = try lookupActionableElement(snapshot: snapshot, index: elementIndex)
             if let refusal = windowElementClickRefusal(role: record.role, method: clickMethod, elementIndex: elementIndex) {
                 throw ComputerUseError.invalidArguments(refusal)
             }
@@ -1033,6 +1023,18 @@ public final class ComputerUseService {
             )
 
             moveVisualCursor(to: cursorTarget)
+
+            // Read before any input: once the click lands, AppKit has already focused the field and selected its text.
+            let textEntryTarget: ClickTextEntryTarget? = button == .left ? record.element.flatMap { element in
+                clickTextEntryTargetBeforeClick(
+                    role: record.role,
+                    clickCount: clickCount,
+                    // The snapshot's subrole stands in when the live read fails, so a known password field is never
+                    // taken for a plain one and its value never read for the caret move.
+                    readSubrole: { stringValue(of: element, attribute: kAXSubroleAttribute) ?? record.subrole },
+                    readFocused: { liveIsFocused(element) }
+                )
+            } : nil
 
             do {
                 switch clickMethod {
@@ -1081,13 +1083,21 @@ public final class ComputerUseService {
             }
 
             // A click on a background app's text field does not move its keyboard focus; an accessibility focus
-            // write does, without activating the app. Only a primary click means "put the caret here".
-            if button == .left, let element = record.element {
+            // write does, without activating the app. Only a primary click means "put the caret here", and a field
+            // that just took focus gets its caret at the end instead of AppKit's select-all.
+            if let textEntryTarget, let element = record.element {
                 focusTextEntryAfterClick(
-                    role: record.role,
-                    readSubrole: { stringValue(of: element, attribute: kAXSubroleAttribute) },
+                    textEntryTarget,
                     isFocusSettable: { isSettable(element: element, attribute: kAXFocusedAttribute) },
-                    setFocused: { writeClickedTextEntryFocus(element) }
+                    setFocused: { writeClickedTextEntryFocus(element) },
+                    moveCaretToEnd: {
+                        moveTextEntryCaretToEnd(
+                            readCharacterCount: { readClickedTextEntryCharacterCount(element) },
+                            readValue: { readClickedTextEntryValue(element) },
+                            isSelectionSettable: { isSettable(element: element, attribute: kAXSelectedTextRangeAttribute) },
+                            writeSelection: { writeClickedTextEntrySelection(element, $0) }
+                        )
+                    }
                 )
             }
 
@@ -1170,7 +1180,7 @@ public final class ComputerUseService {
 
     func performSecondaryAction(app query: String, elementIndex: String, action: String, context: ActionContext) throws -> ToolCallResult {
         let snapshot = try actionSnapshot(for: query, context: context, elementIndex: elementIndex)
-        let record = try lookupElement(snapshot: snapshot, index: elementIndex)
+        let record = try lookupActionableElement(snapshot: snapshot, index: elementIndex)
 
         if snapshot.mode == .fixture {
             guard action.caseInsensitiveCompare("Raise") == .orderedSame else {
@@ -1189,9 +1199,7 @@ public final class ComputerUseService {
         }
 
         let result = AXUIElementPerformAction(element, rawAction as CFString)
-        guard result == .success else {
-            throw ComputerUseError.message("AXUIElementPerformAction failed with \(result.rawValue)")
-        }
+        try checkSecondaryActionResult(result, action: rawAction)
 
         sleepHandler(postActionSettleInterval)
         return try finishAction(query: query, context: context)
@@ -1288,12 +1296,9 @@ public final class ComputerUseService {
             return try finishAction(query: query, context: context)
         }
 
-        // A batch reads focus live: an earlier step may have moved it since the pinned snapshot was built.
-        let focusedElement = typingTargetElement(
-            context: context,
-            snapshotFocus: snapshot.focusedElement,
-            liveFocus: { liveFocusedElement(pinned: snapshot) }
-        )
+        // A single call and a batch step both read the focus live: a key sent since the last state (one that opened a
+        // sheet, for example) may have moved it, and text meant for the sheet would land in the field under it.
+        let focusedElement = liveFocusedElement(pinned: snapshot)
         let focus = try typeTextFocus(of: focusedElement)
 
         if keyMethod == .skyKey {
@@ -1318,7 +1323,12 @@ public final class ComputerUseService {
         let route = try deliverTypedText(
             focus: focus,
             appName: snapshot.app.name,
-            setValue: { try typeTextBySettingFocusedValueIfAvailable(text, focusedElement: focusedElement) },
+            setValue: {
+                guard let focusedElement, let focus else {
+                    return false
+                }
+                return try typeTextUsingAccessibility(text, on: focusedElement, focus: focus, snapshot: snapshot)
+            },
             postKeys: { try InputSimulation.typeText(text, pid: snapshot.app.pid) }
         )
         if route == .setFocusedValue {
@@ -1774,6 +1784,23 @@ public final class ComputerUseService {
         return record
     }
 
+    /// `lookupElement` for a press: also refuses a control whose `AXEnabled` is false. It reads `AXEnabled` now, not
+    /// from the snapshot, because an earlier batch step may have enabled the control since the snapshot was taken.
+    /// A failed read counts as unknown and is let through. Fixture records have no element and are returned as-is.
+    private func lookupActionableElement(snapshot: AppSnapshot, index: String) throws -> ElementRecord {
+        let record = try lookupElement(snapshot: snapshot, index: index)
+        guard let element = record.element else {
+            return record
+        }
+
+        var enabled: CFTypeRef?
+        _ = AXUIElementCopyAttributeValue(element, kAXEnabledAttribute as CFString, &enabled)
+        if let refusal = disabledControlRefusal(enabled: enabled as? Bool, role: record.role, elementIndex: index) {
+            throw ComputerUseError.message(refusal)
+        }
+        return record
+    }
+
     func matchingAction(requested: String, record: ElementRecord) -> String? {
         if let exact = record.rawActions.first(where: { $0.caseInsensitiveCompare(requested) == .orderedSame }) {
             return exact
@@ -1862,15 +1889,11 @@ public final class ComputerUseService {
             [target.item] as CFArray
         )
 
-        switch result {
-        case .success:
-            Thread.sleep(forTimeInterval: 0.15)
-            return true
-        case .failure, .attributeUnsupported, .actionUnsupported, .cannotComplete, .noValue, .invalidUIElement, .illegalArgument:
+        guard try clickAttributeWasSet(result, attribute: kAXSelectedChildrenAttribute) else {
             return false
-        default:
-            throw ComputerUseError.message("AXUIElementSetAttributeValue(\(kAXSelectedChildrenAttribute)) failed with \(result.rawValue)")
         }
+        Thread.sleep(forTimeInterval: 0.15)
+        return true
     }
 
     private func selectableListItem(containing element: AXUIElement) -> (list: AXUIElement, item: AXUIElement)? {
@@ -1969,24 +1992,9 @@ public final class ComputerUseService {
             return false
         }
 
-        let attempts = max(repeatCount, 1)
-        for index in 0..<attempts {
-            let result = AXUIElementPerformAction(element, action as CFString)
-            switch result {
-            case .success:
-                if index < attempts - 1 {
-                    Thread.sleep(forTimeInterval: 0.05)
-                }
-            case .attributeUnsupported where action.caseInsensitiveCompare("AXOpen") == .orderedSame:
-                return true
-            case .failure, .actionUnsupported, .attributeUnsupported, .cannotComplete, .noValue, .invalidUIElement, .illegalArgument:
-                return false
-            default:
-                throw ComputerUseError.message("AXUIElementPerformAction(\(action)) failed with \(result.rawValue)")
-            }
-        }
-
-        return true
+        return try performClickActionSequence(action: action, repeatCount: repeatCount, send: {
+            AXUIElementPerformAction(element, action as CFString)
+        })
     }
 
     private func isSettable(element: AXUIElement, attribute: String) -> Bool {
@@ -2275,25 +2283,63 @@ public final class ComputerUseService {
         }
     }
 
-    private func typeTextBySettingFocusedValueIfAvailable(_ text: String, focusedElement: AXUIElement?) throws -> Bool {
-        guard let element = focusedElement else {
-            return false
+    /// The focused element's selection, in UTF-16 units. Nil when it cannot be read as a range.
+    private func selectedRange(of element: AXUIElement) -> CFRange? {
+        var raw: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &raw) == .success,
+              let raw,
+              CFGetTypeID(raw) == AXValueGetTypeID()
+        else {
+            return nil
         }
+        let value = raw as! AXValue
+        var range = CFRange()
+        guard AXValueGetType(value) == .cfRange, AXValueGetValue(value, .cfRange, &range) else {
+            return nil
+        }
+        return range
+    }
 
-        guard try isSettableForSetValue(element: element, attribute: kAXValueAttribute) else {
-            return false
-        }
-
-        let baseValue = editableBaseValue(for: element)
-        let result = AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, (baseValue + text) as CFString)
-        switch result {
-        case .success:
-            return true
-        case .failure, .attributeUnsupported, .actionUnsupported, .cannotComplete, .noValue, .invalidUIElement, .illegalArgument:
-            return false
-        default:
-            throw ComputerUseError.message("AXUIElementSetAttributeValue failed with \(result.rawValue)")
-        }
+    /// Writes typed text into the focused element through accessibility (see `writeTypedTextThroughAccessibility`).
+    /// False only when nothing was written, so the caller may still post keys: no write was attempted, or an
+    /// AXSelectedText write was verified to have changed nothing and AXValue could not be written instead. Throws once
+    /// a write may have landed.
+    private func typeTextUsingAccessibility(
+        _ text: String,
+        on element: AXUIElement,
+        focus: TypeTextFocus,
+        snapshot: AppSnapshot
+    ) throws -> Bool {
+        let bindings = TypedTextWriteBindings(
+            isSelectedTextSettable: { self.isSettable(element: element, attribute: kAXSelectedTextAttribute) },
+            isValueSettable: { self.isSettable(element: element, attribute: kAXValueAttribute) },
+            isSelectionSettable: { self.isSettable(element: element, attribute: kAXSelectedTextRangeAttribute) },
+            readValue: { self.stringValue(of: element, attribute: kAXValueAttribute) },
+            readSelection: { self.selectedRange(of: element) },
+            isKnownPlaceholder: { self.looksLikeEditablePlaceholder($0) },
+            readPlaceholders: {
+                ["AXPlaceholderValue", "AXPlaceholder"].compactMap { self.stringValue(of: element, attribute: $0) }
+            },
+            readDescendantTexts: { self.editableDescendantTextValues(in: element) },
+            isStillFocused: { self.liveFocusedElement(pinned: snapshot).map { CFEqual($0, element) } ?? false },
+            writeSelectedText: { AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, $0 as CFString) },
+            writeValue: { AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, $0 as CFString) },
+            writeSelection: { range in
+                var range = range
+                guard let value = AXValueCreate(.cfRange, &range) else {
+                    return .illegalArgument
+                }
+                return AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, value)
+            },
+            pauseBeforeReRead: { Thread.sleep(forTimeInterval: 0.04) },
+            log: { line in
+                guard inputFallbackDebugEnabled(environment: ProcessInfo.processInfo.environment) else {
+                    return
+                }
+                fputs("[open-computer-use] \(line)\n", stderr)
+            }
+        )
+        return try writeTypedTextThroughAccessibility(text, isSecure: focus.isSecure, bindings: bindings)
     }
 
     private func typeTextFocus(of focusedElement: AXUIElement?) throws -> TypeTextFocus? {
@@ -2310,7 +2356,8 @@ public final class ComputerUseService {
             role: role,
             subrole: subrole,
             roleDescription: roleDescription,
-            isValueSettable: try isSettableForSetValue(element: element, attribute: kAXValueAttribute)
+            isValueSettable: try isSettableForSetValue(element: element, attribute: kAXValueAttribute),
+            isSelectedTextSettable: isSettable(element: element, attribute: kAXSelectedTextAttribute)
         )
     }
 
@@ -2325,35 +2372,6 @@ public final class ComputerUseService {
         default:
             return ""
         }
-    }
-
-    private func editableBaseValue(for element: AXUIElement) -> String {
-        let childTextValues = editableDescendantTextValues(in: element)
-            .filter { !looksLikeEditablePlaceholder($0) }
-        if !childTextValues.isEmpty {
-            return childTextValues.joined()
-        }
-
-        guard let currentValue = stringValue(of: element, attribute: kAXValueAttribute) else {
-            return ""
-        }
-
-        let normalizedValue = normalizeEditablePlaceholderText(currentValue)
-        if normalizedValue.isEmpty || looksLikeEditablePlaceholder(normalizedValue) {
-            return ""
-        }
-
-        for attribute in ["AXPlaceholderValue", "AXPlaceholder"] {
-            guard let placeholder = stringValue(of: element, attribute: attribute) else {
-                continue
-            }
-
-            if normalizedValue == normalizeEditablePlaceholderText(placeholder) {
-                return ""
-            }
-        }
-
-        return currentValue
     }
 
     private func editableDescendantTextValues(in element: AXUIElement, depth: Int = 0) -> [String] {
@@ -2382,12 +2400,6 @@ public final class ComputerUseService {
     private func looksLikeEditablePlaceholder(_ value: String) -> Bool {
         let normalized = normalizeEditablePlaceholderText(value)
         return normalized == "沟通时请保持“公开可接受”"
-    }
-
-    private func normalizeEditablePlaceholderText(_ value: String) -> String {
-        value
-            .replacingOccurrences(of: "\u{200B}", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func clickFrame(for record: ElementRecord, snapshot: AppSnapshot) -> CGRect? {

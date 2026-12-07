@@ -1,0 +1,29 @@
+[
+  {
+    "tool": "get_app_state",
+    "args": {
+      "app": "TextInputFixture"
+    }
+  },
+  {
+    "tool": "click",
+    "args": {
+      "app": "TextInputFixture",
+      "element_index": "FIELD_INDEX",
+      "click_method": "accessibility"
+    }
+  },
+  {
+    "tool": "type_text",
+    "args": {
+      "app": "TextInputFixture",
+      "text": "X"
+    }
+  },
+  {
+    "tool": "get_app_state",
+    "args": {
+      "app": "TextInputFixture"
+    }
+  }
+]

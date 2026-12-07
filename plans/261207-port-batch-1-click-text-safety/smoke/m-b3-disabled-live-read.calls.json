@@ -1,0 +1,80 @@
+[
+  {
+    "tool": "get_app_state",
+    "args": {
+      "app": "DisabledControlFixture"
+    }
+  },
+  {
+    "tool": "click",
+    "args": {
+      "app": "DisabledControlFixture",
+      "element_index": "BUTTON_INDEX",
+      "click_method": "accessibility"
+    }
+  },
+  {
+    "tool": "click",
+    "args": {
+      "app": "DisabledControlFixture",
+      "element_index": "BUTTON_INDEX",
+      "click_method": "sky_click"
+    }
+  },
+  {
+    "tool": "perform_secondary_action",
+    "args": {
+      "app": "DisabledControlFixture",
+      "element_index": "SLIDER_INDEX",
+      "action": "Increment"
+    }
+  },
+  {
+    "tool": "click",
+    "args": {
+      "app": "DisabledControlFixture",
+      "element_index": "ENABLE_LATER_INDEX",
+      "click_method": "accessibility"
+    }
+  },
+  {
+    "tool": "click",
+    "args": {
+      "app": "DisabledControlFixture",
+      "element_index": "BUTTON_INDEX",
+      "click_method": "accessibility"
+    }
+  },
+  {
+    "tool": "perform_secondary_action",
+    "args": {
+      "app": "DisabledControlFixture",
+      "element_index": "SLIDER_INDEX",
+      "action": "Increment"
+    }
+  },
+  {
+    "tool": "click",
+    "args": {
+      "app": "DisabledControlFixture",
+      "element_index": "DISABLE_LATER_INDEX",
+      "click_method": "accessibility"
+    }
+  },
+  {
+    "tool": "click",
+    "args": {
+      "app": "DisabledControlFixture",
+      "element_index": "BUTTON_INDEX",
+      "click_method": "accessibility"
+    }
+  },
+  {
+    "tool": "perform_secondary_action",
+    "args": {
+      "app": "DisabledControlFixture",
+      "element_index": "SLIDER_INDEX",
+      "action": "Increment"
+    }
+  }
+]

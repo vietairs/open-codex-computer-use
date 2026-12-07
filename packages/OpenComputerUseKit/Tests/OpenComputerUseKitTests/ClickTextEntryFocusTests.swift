@@ -10,97 +10,243 @@ private struct ClickFocusTestUnlockedSessionProvider: MacSessionStateProvider {
 final class ClickTextEntryFocusTests: XCTestCase {
     // MARK: - Decision
 
-    func testTextEntryRolesAreFocusedWhenSettable() {
+    func testTextEntryRolesAreTextEntry() {
         for role in ["AXTextField", "AXTextArea", "AXComboBox", "AXSecureTextField"] {
-            XCTAssertTrue(shouldFocusTextEntryAfterClick(role: role, subrole: nil, focusSettable: true), role)
+            XCTAssertTrue(isClickFocusTextEntry(role: role, subrole: nil), role)
         }
     }
 
-    func testTextEntrySubrolesAreFocusedEvenWithAnUnexpectedRole() {
+    func testTextEntrySubrolesAreTextEntryEvenWithAnUnexpectedRole() {
         for subrole in ["AXSearchField", "AXSecureTextField"] {
-            XCTAssertTrue(shouldFocusTextEntryAfterClick(role: "AXGroup", subrole: subrole, focusSettable: true), subrole)
+            XCTAssertTrue(isClickFocusTextEntry(role: "AXGroup", subrole: subrole), subrole)
         }
     }
 
-    func testNonTextControlsAreNeverFocused() {
+    func testNonTextControlsAreNeverTextEntry() {
         for role in ["AXButton", "AXRow", "AXCell", "AXStaticText", "AXWindow"] {
-            XCTAssertFalse(shouldFocusTextEntryAfterClick(role: role, subrole: nil, focusSettable: true), role)
+            XCTAssertFalse(isClickFocusTextEntry(role: role, subrole: nil), role)
         }
-        XCTAssertFalse(shouldFocusTextEntryAfterClick(role: nil, subrole: nil, focusSettable: true))
+        XCTAssertFalse(isClickFocusTextEntry(role: nil, subrole: nil))
     }
 
-    func testTextEntryWithUnsettableFocusIsNotWritten() {
-        XCTAssertFalse(shouldFocusTextEntryAfterClick(role: "AXTextField", subrole: "AXSearchField", focusSettable: false))
-    }
+    // MARK: - Before the click
 
-    // MARK: - Runner
-
-    func testRunnerWritesFocusOnSettableSearchField() {
+    func testButtonCostsOneReadAndIsNotATarget() {
         var subroleReads = 0
-        var writes = 0
-        let written = focusTextEntryAfterClick(
-            role: "AXTextField",
-            readSubrole: { subroleReads += 1; return "AXSearchField" },
-            isFocusSettable: { true },
-            setFocused: { writes += 1; return true }
-        )
-
-        XCTAssertTrue(written)
-        XCTAssertEqual(writes, 1)
-        // The role already settles it, so the subrole is not read.
-        XCTAssertEqual(subroleReads, 0)
-    }
-
-    func testRunnerSkipsSettableCheckAndWriteForButtons() {
-        var settableChecks = 0
-        var writes = 0
-        let written = focusTextEntryAfterClick(
+        var focusReads = 0
+        let target = clickTextEntryTargetBeforeClick(
             role: "AXButton",
-            readSubrole: { nil },
-            isFocusSettable: { settableChecks += 1; return true },
-            setFocused: { writes += 1; return true }
+            clickCount: 1,
+            readSubrole: { subroleReads += 1; return nil },
+            readFocused: { focusReads += 1; return false }
         )
 
-        XCTAssertFalse(written)
-        XCTAssertEqual(settableChecks, 0)
-        XCTAssertEqual(writes, 0)
+        XCTAssertNil(target)
+        XCTAssertEqual(subroleReads, 1)
+        XCTAssertEqual(focusReads, 0)
     }
 
-    func testRunnerUsesSubroleWhenRoleIsNotTextEntry() {
-        var writes = 0
-        let written = focusTextEntryAfterClick(
-            role: nil,
+    func testUnfocusedFieldMovesTheCaretOnASingleClick() {
+        let target = clickTextEntryTargetBeforeClick(
+            role: "AXTextField",
+            clickCount: 1,
+            readSubrole: { nil },
+            readFocused: { false }
+        )
+
+        XCTAssertEqual(target, ClickTextEntryTarget(movesCaretToEnd: true))
+    }
+
+    func testFieldThatAlreadyHadFocusKeepsItsSelection() {
+        let target = clickTextEntryTargetBeforeClick(
+            role: "AXTextArea",
+            clickCount: 1,
+            readSubrole: { nil },
+            readFocused: { true }
+        )
+
+        XCTAssertEqual(target, ClickTextEntryTarget(movesCaretToEnd: false))
+    }
+
+    func testSubroleStillMakesATarget() {
+        let target = clickTextEntryTargetBeforeClick(
+            role: "AXGroup",
+            clickCount: 1,
             readSubrole: { "AXSearchField" },
+            readFocused: { false }
+        )
+
+        XCTAssertEqual(target, ClickTextEntryTarget(movesCaretToEnd: true))
+    }
+
+    func testPasswordFieldNeverMovesTheCaretAndSkipsTheFocusRead() {
+        for (role, subrole) in [("AXTextField", "AXSecureTextField"), ("AXSecureTextField", nil)] as [(String, String?)] {
+            var focusReads = 0
+            let target = clickTextEntryTargetBeforeClick(
+                role: role,
+                clickCount: 1,
+                readSubrole: { subrole },
+                readFocused: { focusReads += 1; return false }
+            )
+
+            XCTAssertEqual(target, ClickTextEntryTarget(movesCaretToEnd: false), role)
+            XCTAssertEqual(focusReads, 0, role)
+        }
+    }
+
+    func testMultiClickKeepsTheSelectionItMakes() {
+        for clickCount in [2, 3] {
+            var focusReads = 0
+            let target = clickTextEntryTargetBeforeClick(
+                role: "AXTextField",
+                clickCount: clickCount,
+                readSubrole: { nil },
+                readFocused: { focusReads += 1; return false }
+            )
+
+            XCTAssertEqual(target, ClickTextEntryTarget(movesCaretToEnd: false), "\(clickCount)")
+            XCTAssertEqual(focusReads, 0, "\(clickCount)")
+        }
+    }
+
+    // MARK: - After the click
+
+    func testRunnerWritesFocusThenMovesTheCaret() {
+        var steps: [String] = []
+        let written = focusTextEntryAfterClick(
+            ClickTextEntryTarget(movesCaretToEnd: true),
             isFocusSettable: { true },
-            setFocused: { writes += 1; return true }
+            setFocused: { steps.append("focus"); return true },
+            moveCaretToEnd: { steps.append("caret"); return true }
         )
 
         XCTAssertTrue(written)
-        XCTAssertEqual(writes, 1)
+        XCTAssertEqual(steps, ["focus", "caret"])
+    }
+
+    func testRunnerDoesNotMoveTheCaretOfAFieldThatHadFocus() {
+        var caretMoves = 0
+        let written = focusTextEntryAfterClick(
+            ClickTextEntryTarget(movesCaretToEnd: false),
+            isFocusSettable: { true },
+            setFocused: { true },
+            moveCaretToEnd: { caretMoves += 1; return true }
+        )
+
+        XCTAssertTrue(written)
+        XCTAssertEqual(caretMoves, 0)
     }
 
     func testRunnerDoesNotWriteWhenFocusIsNotSettable() {
         var writes = 0
+        var caretMoves = 0
         let written = focusTextEntryAfterClick(
-            role: "AXTextField",
-            readSubrole: { nil },
+            ClickTextEntryTarget(movesCaretToEnd: true),
             isFocusSettable: { false },
-            setFocused: { writes += 1; return true }
+            setFocused: { writes += 1; return true },
+            moveCaretToEnd: { caretMoves += 1; return true }
         )
 
         XCTAssertFalse(written)
         XCTAssertEqual(writes, 0)
+        XCTAssertEqual(caretMoves, 0)
     }
 
-    func testRefusedWriteIsReportedWithoutThrowing() {
+    func testRefusedFocusWriteIsReportedWithoutThrowingAndLeavesTheCaret() {
+        var caretMoves = 0
         let written = focusTextEntryAfterClick(
-            role: "AXTextArea",
-            readSubrole: { nil },
+            ClickTextEntryTarget(movesCaretToEnd: true),
             isFocusSettable: { true },
-            setFocused: { false }
+            setFocused: { false },
+            moveCaretToEnd: { caretMoves += 1; return true }
         )
 
         XCTAssertFalse(written)
+        XCTAssertEqual(caretMoves, 0)
+    }
+
+    // MARK: - Caret to the end
+
+    func testCaretGoesToTheCharacterCount() {
+        var valueReads = 0
+        var ranges: [CFRange] = []
+        let moved = moveTextEntryCaretToEnd(
+            readCharacterCount: { 5 },
+            readValue: { valueReads += 1; return "hello" },
+            isSelectionSettable: { true },
+            writeSelection: { ranges.append($0); return true }
+        )
+
+        XCTAssertTrue(moved)
+        XCTAssertEqual(ranges.map(\.location), [5])
+        XCTAssertEqual(ranges.map(\.length), [0])
+        // The count already answers, so the value is not read.
+        XCTAssertEqual(valueReads, 0)
+    }
+
+    func testCaretFallsBackToTheValueLengthInUTF16Units() {
+        var ranges: [CFRange] = []
+        let moved = moveTextEntryCaretToEnd(
+            readCharacterCount: { nil },
+            readValue: { "a\u{1F44B}\u{E9}" },
+            isSelectionSettable: { true },
+            writeSelection: { ranges.append($0); return true }
+        )
+
+        XCTAssertTrue(moved)
+        // One UTF-16 unit for "a", two for the emoji, one for the precomposed "é": 4, not 3 characters.
+        XCTAssertEqual(ranges.map(\.location), [4])
+        XCTAssertEqual(ranges.map(\.length), [0])
+    }
+
+    func testCaretIsLeftWhenTheLengthIsUnknown() {
+        var writes = 0
+        let moved = moveTextEntryCaretToEnd(
+            readCharacterCount: { nil },
+            readValue: { nil },
+            isSelectionSettable: { true },
+            writeSelection: { _ in writes += 1; return true }
+        )
+
+        XCTAssertFalse(moved)
+        XCTAssertEqual(writes, 0)
+    }
+
+    func testCaretIsLeftWhenTheCountIsNegative() {
+        var writes = 0
+        let moved = moveTextEntryCaretToEnd(
+            readCharacterCount: { -1 },
+            readValue: { nil },
+            isSelectionSettable: { true },
+            writeSelection: { _ in writes += 1; return true }
+        )
+
+        XCTAssertFalse(moved)
+        XCTAssertEqual(writes, 0)
+    }
+
+    func testCaretIsLeftWhenTheSelectionIsNotSettable() {
+        var writes = 0
+        let moved = moveTextEntryCaretToEnd(
+            readCharacterCount: { 5 },
+            readValue: { nil },
+            isSelectionSettable: { false },
+            writeSelection: { _ in writes += 1; return true }
+        )
+
+        XCTAssertFalse(moved)
+        XCTAssertEqual(writes, 0)
+    }
+
+    func testRefusedCaretWriteIsReportedWithoutThrowing() {
+        let moved = moveTextEntryCaretToEnd(
+            readCharacterCount: { 5 },
+            readValue: { nil },
+            isSelectionSettable: { true },
+            writeSelection: { _ in false }
+        )
+
+        XCTAssertFalse(moved)
     }
 
     // MARK: - set_value arguments

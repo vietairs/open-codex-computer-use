@@ -1,0 +1,111 @@
+Building for debugging...
+[2 / 37]
+[2 / 25] OpenComputerUseKit
+[3 / 25] OpenComputerUseKit
+[5 / 27] OpenComputerUseKit
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/SoftwareCursorGlyphRenderer.swift:59:5: [1;33mwarning: [1;39m'nonisolated(unsafe)' is unnecessary for a constant with 'Sendable' type 'NSImage?', consider removing it[0;0m
+ [0;36m57 |[0;0m 
+ [0;36m58 |[0;0m enum SoftwareCursorGlyphRenderer {
+ [0;36m59 |[0;0m     nonisolated(unsafe) private static let referenceImage = loadReferenceCursorWindowImage()
+    [0;36m|[0;0m     `- [1;33mwarning: [1;39m'nonisolated(unsafe)' is unnecessary for a constant with 'Sendable' type 'NSImage?', consider removing it[0;0m
+ [0;36m60 |[0;0m 
+ [0;36m61 |[0;0m     static func draw(
+[10 / 15] OpenComputerUseKitTests-product
+[12 / 17] OpenComputerUseKitTests-product
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/OpenComputerUseKitTests.swift:3165:13: [1;33mwarning: [1;39mvariable 'callCount' was never mutated; consider changing to 'let' constant[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated\VariableNeverMutated]8;;\]
+[0;36m3163 |[0;0m         // SystemMacSessionStateProvider directly without mocking CGSessionCopyCurrentDictionary.
+[0;36m3164 |[0;0m         // This test documents the intended behavior.
+[0;36m3165 |[0;0m         var callCount = 0
+     [0;36m|[0;0m             `- [1;33mwarning: [1;39mvariable 'callCount' was never mutated; consider changing to 'let' constant[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated\VariableNeverMutated]8;;\]
+[0;36m3166 |[0;0m         final class CountingProvider: MacSessionStateProvider {
+[0;36m3167 |[0;0m             var count = 0
+
+[#VariableNeverMutated]: <https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated>
+[19 / 23] OpenComputerUseKitTests-product
+Build complete! (4.02 sec.)
+Test Suite 'Selected tests' started at 2026-12-08 01:32:43.217.
+Test Suite 'StandaloneCursorSupportTests.xctest' started at 2026-12-08 01:32:43.218.
+Test Suite 'StandaloneCursorSupportTests.xctest' passed at 2026-12-08 01:32:43.218.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-08 01:32:43.218.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+Test Suite 'Selected tests' started at 2026-12-08 01:32:43.279.
+Test Suite 'OpenComputerUseKitTests.xctest' started at 2026-12-08 01:32:43.280.
+Test Suite 'TypedTextWriteSequenceTests' started at 2026-12-08 01:32:43.280.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testCaretThatCannotBeRestoredThrows]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testCaretThatCannotBeRestoredThrows]' passed (0.003 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testDebugLogCarriesOnlyBooleans]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testDebugLogCarriesOnlyBooleans]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testFailedValueReReadThrowsInsteadOfReplacingTheWholeField]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testFailedValueReReadThrowsInsteadOfReplacingTheWholeField]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testFailedValueWriteThrowsAndLeavesTheCaret]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testFailedValueWriteThrowsAndLeavesTheCaret]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testFocusLostAfterWritingThrowsAndLeavesTheCaret]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testFocusLostAfterWritingThrowsAndLeavesTheCaret]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testMissingCapabilityOrUnreadableStateWritesNothing]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testMissingCapabilityOrUnreadableStateWritesNothing]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testOutOfBoundsSelectionWritesNothing]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testOutOfBoundsSelectionWritesNothing]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testPlaceholderValueIsReplacedNotSpliced]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testPlaceholderValueIsReplacedNotSpliced]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testRefusedSelectedTextWriteThrowsAndIsNeverResentAsKeys]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testRefusedSelectedTextWriteThrowsAndIsNeverResentAsKeys]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSecureFieldReadsAndWritesNothing]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSecureFieldReadsAndWritesNothing]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextAppliedAsynchronouslyWithinTheReCheckIsAcceptedWithoutKeys]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextAppliedAsynchronouslyWithinTheReCheckIsAcceptedWithoutKeys]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextDebugLogNamesTheOutcomeWithoutText]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextDebugLogNamesTheOutcomeWithoutText]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextIntoAPlaceholderOnlyFieldIsVerified]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextIntoAPlaceholderOnlyFieldIsVerified]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpAfterFocusMovedThrowsAndSendsNoKeys]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpAfterFocusMovedThrowsAndSendsNoKeys]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpFallsBackToTheValueSpliceWithoutKeys]' started.
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:195: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpFallsBackToTheValueSpliceWithoutKeys] : XCTAssertTrue failed
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:196: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpFallsBackToTheValueSpliceWithoutKeys] : XCTAssertEqual failed: ("["writeSelectedText(X)"]") is not equal to ("["writeSelectedText(X)", "writeValue(hello X)", "writeSelection(7,0)"]")
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:198: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpFallsBackToTheValueSpliceWithoutKeys] : XCTAssertEqual failed: ("["readSelection", "readPlaceholders", "isStillFocused", "writeSelectedText(X)", "readValue", "pause", "readValue", "pause", "readValue", "pause", "readValue", "pause", "readValue", "readSelection", "isStillFocused"]") is not equal to ("["readSelection", "isStillFocused", "isValueSettable", "isSelectionSettable", "readValue", "readSelection", "readPlaceholders", "readValue", "readSelection", "isStillFocused", "writeValue(hello X)", "isStillFocused", "readValue", "writeSelection(7,0)", "readSelection"]")
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:213: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpFallsBackToTheValueSpliceWithoutKeys] : XCTAssertEqual failed: ("postKeysToProcess") is not equal to ("setFocusedValue")
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:214: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpFallsBackToTheValueSpliceWithoutKeys] : XCTAssertEqual failed: ("1") is not equal to ("0")
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:215: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpFallsBackToTheValueSpliceWithoutKeys] : XCTAssertEqual failed: ("["writeSelectedText(X)"]") is not equal to ("["writeSelectedText(X)", "writeValue(hello X)", "writeSelection(7,0)"]")
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpFallsBackToTheValueSpliceWithoutKeys]' failed (0.372 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpThenUnconfirmedValueSpliceThrowsAndSendsNoKeys]' started.
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:240: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpThenUnconfirmedValueSpliceThrowsAndSendsNoKeys] : XCTAssertThrowsError failed: did not throw an error
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:241: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpThenUnconfirmedValueSpliceThrowsAndSendsNoKeys] : XCTAssertEqual failed: ("["writeSelectedText(X)"]") is not equal to ("["writeSelectedText(X)", "writeValue(hello X)"]")
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:245: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpThenUnconfirmedValueSpliceThrowsAndSendsNoKeys] : XCTAssertThrowsError failed: did not throw an error
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:246: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpThenUnconfirmedValueSpliceThrowsAndSendsNoKeys] : XCTAssertEqual failed: ("1") is not equal to ("0")
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:247: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpThenUnconfirmedValueSpliceThrowsAndSendsNoKeys] : XCTAssertEqual failed: ("["writeSelectedText(X)"]") is not equal to ("["writeSelectedText(X)", "writeValue(hello X)"]")
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpThenUnconfirmedValueSpliceThrowsAndSendsNoKeys]' failed (0.001 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpWithoutASettableValueReturnsFalseSoKeysAreSent]' started.
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:224: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpWithoutASettableValueReturnsFalseSoKeysAreSent] : XCTAssertEqual failed: ("["pause", "readValue", "pause", "readValue", "readSelection", "isStillFocused"]") is not equal to ("["readSelection", "isStillFocused", "isValueSettable", "isSelectionSettable", "readValue", "readSelection"]")
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpWithoutASettableValueReturnsFalseSoKeysAreSent]' failed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteIsVerifiedByReadingTheValueBack]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteIsVerifiedByReadingTheValueBack]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteRefusesWhenFocusMoved]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteRefusesWhenFocusMoved]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteThatChangedTheValueUnexpectedlyThrowsAndSendsNoKeys]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteThatChangedTheValueUnexpectedlyThrowsAndSendsNoKeys]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteThatLandsNeverTouchesTheValue]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteThatLandsNeverTouchesTheValue]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteWhoseValueCannotBeReadBackThrows]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteWhoseValueCannotBeReadBackThrows]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testTextOrSelectionChangedBeforeWritingThrows]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testTextOrSelectionChangedBeforeWritingThrows]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testUnchangedValueWithAMovedSelectionThrows]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testUnchangedValueWithAMovedSelectionThrows]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testUnverifiableSelectedTextWriteIsNotAttempted]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testUnverifiableSelectedTextWriteIsNotAttempted]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValueChangedAfterWritingThrowsAndLeavesTheCaret]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValueChangedAfterWritingThrowsAndLeavesTheCaret]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValuePathReplacesTheSelectionAndPlacesTheCaretAfterTheText]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValuePathReplacesTheSelectionAndPlacesTheCaretAfterTheText]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValueThatMatchesThePlaceholderButHasRealTextBelowIsSpliced]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValueThatMatchesThePlaceholderButHasRealTextBelowIsSpliced]' passed (0.000 seconds).
+Test Suite 'TypedTextWriteSequenceTests' failed at 2026-12-08 01:32:43.661.
+	 Executed 28 tests, with 12 failures (0 unexpected) in 0.379 (0.381) seconds
+Test Suite 'OpenComputerUseKitTests.xctest' failed at 2026-12-08 01:32:43.661.
+	 Executed 28 tests, with 12 failures (0 unexpected) in 0.379 (0.381) seconds
+Test Suite 'Selected tests' failed at 2026-12-08 01:32:43.661.
+	 Executed 28 tests, with 12 failures (0 unexpected) in 0.379 (0.382) seconds
+Note: Some test targets reported failures:
+  - OpenComputerUseKitTests (XCTest)
+exit=1

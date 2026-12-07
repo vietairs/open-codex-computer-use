@@ -20,10 +20,15 @@ struct AXAttributePrefetch {
         kAXPositionAttribute, kAXSizeAttribute,
     ]
 
-    /// What flattening row text and summarizing a text container read per node.
+    /// What flattening row text and summarizing a text container read per node. The subrole rides along so the
+    /// password-field check on each value read costs no round trip of its own.
     static let textWalkAttributes: [String] = [
-        kAXRoleAttribute, kAXValueAttribute, kAXTitleAttribute, kAXChildrenAttribute,
+        kAXRoleAttribute, kAXValueAttribute, kAXTitleAttribute, kAXChildrenAttribute, kAXSubroleAttribute,
     ]
+
+    /// What reading the focused element's selected text reads: role and subrole for the password-field check, then
+    /// the selection itself, in one round trip.
+    static let selectedTextAttributes: [String] = [kAXRoleAttribute, kAXSubroleAttribute, kAXSelectedTextAttribute]
 
     /// A row's frame, to test whether it is visible.
     static let frameAttributes: [String] = [kAXPositionAttribute, kAXSizeAttribute]

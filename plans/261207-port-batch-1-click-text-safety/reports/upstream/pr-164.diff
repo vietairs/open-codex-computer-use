@@ -1,0 +1,411 @@
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index f2b3976f..04d498c2 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -72,7 +72,7 @@
+ - `list_apps` 通过 Spotlight metadata query 拉取标准 application 目录里的 app bundle，并读取 `kMDItemUseCount` / `kMDItemLastUsedDate_Ranking` 这类系统元数据；再与 `NSWorkspace` 的运行态 app 合并，输出“当前运行中 + 近 14 天用过”的视图。
+ - `get_app_state` 优先走真实 AX / 窗口截图；真实 app 必须同时有未最小化的 `AXWindow` 或 focused `AXSheet`，以及可匹配的 on-screen `CGWindow`。如果目标 app 只是隐藏或暂时没有 on-screen window，会先 best-effort unhide / activate / `open -b` / `AXRaise` 并短暂重试，以贴近官方 `computer-use` 会把 Lark / Electron 窗口拉回再采集的行为；恢复后仍无法匹配时返回官方风格的 `Apple event error -10005: cgWindowNotFound`，不再把 application 根节点或无截图窗口伪装成可操作状态。当目标是仓库内 fixture app 时，回退到 fixture 导出的合成状态。真实 AX tree 默认在 macOS、Linux、Windows 上最多渲染 1200 个节点、64 层深度；显式 `get_app_state` / `snapshot` 可通过 `max_tree_nodes` / `max_tree_depth` 覆盖预算，action tools 的刷新结果仍使用默认预算。snapshot 文本默认截断到 500 字符；显式 `get_app_state` / `snapshot` 可通过 `text_limit` 正整数或 `"max"` 覆盖，action tools 的刷新结果仍使用 500 字符默认值。对 Electron/WebView 这类深层 UI 会压缩空 `AXGroup` / `AXUnknown` wrapper、过滤 `AXScrollToVisible` 噪音和空字符串属性，避免 action-critical 的输入框被无语义容器挤出节点预算；但通用节点中的 `AXPress` / `AXConfirm` / `AXOpen` 子节点会形成文本摘要边界，避免多个可点击选项被合并成一个 container。这类动作节点如果 frame 有效、尺寸紧凑且不包含带 URL 的 `AXLink` 后代，会保留为带窗口相对 `Frame` 的 `button`，并用短文本后代作为按钮摘要，让 icon-only 和文字 Web 控件都能获得可区分的 `element_index`；包含带 URL 的 `AXLink` 后代时保留通用 wrapper 和链接子节点，避免导航链接被摘要吞掉。对原生 open panel / Finder column view 这类把内容放在 `AXContents` / `AXVisibleChildren` 里的控件，也会把可见文件项纳入元素树。
+ - 三平台快照先在有界候选内优先选取可见操作控件、普通界面区域，再处理集合与明确离屏内容；保留祖先并按原树顺序输出，索引重新对应实际元素。默认 1200 节点不变；候选扫描最多 `max(64, min(max_tree_nodes, 2500) × 4)`，节点、候选或深度不足时明确提示 tree truncated。macOS 集合优先使用 AXVisibleChildren，不再合并完整列表；Linux 同时看 SHOWING 和滚动区域几何，防止 GTK 离屏表格单元仍声明 SHOWING。未知可见性不会被直接丢弃。详见 [控件树预算](tree-budget.md)。
+-- macOS AX renderer 在一次 tree walk 内首次访问某个元素时，用一次 `AXUIElementCopyMultipleAttributeValues` 批量读取常用属性，并只在该次 walk 内缓存属性、action names 和 settable 状态；unsupported / no-value 结果会缓存，transient 错误不缓存并可单独重读。重读和 lazy-web rewalk 都会建立新缓存，动作读取、焦点和窗口查询不进入此缓存。`OPEN_COMPUTER_USE_DISABLE_AX_READ_CACHE=1` 关闭缓存，用于输出对比诊断。semantic AX fixture 测试用注入的属性源驱动真实 renderer，验证角色、名称、值、动作编号背后的元素和 frame 记录保持一致。 真实 AppKit 对照入口：`node scripts/tests/macos-ax-batch-smoke.mjs <signed-ocu-executable> [baseline-executable]`，比较完整文本、实测读取耗时并验证点击后的新状态。
++- macOS AX renderer 在一次 tree walk 内首次访问某个元素时，用一次 `AXUIElementCopyMultipleAttributeValues` 批量读取常用非敏感属性，再在确认非密码控件后读取 AXValue，并只在该次 walk 内缓存属性、action names 和 settable 状态；unsupported / no-value 结果会缓存，transient 错误不缓存并可单独重读。重读和 lazy-web rewalk 都会建立新缓存，动作读取、焦点和窗口查询不进入此缓存。`OPEN_COMPUTER_USE_DISABLE_AX_READ_CACHE=1` 关闭缓存，用于输出对比诊断。semantic AX fixture 测试用注入的属性源驱动真实 renderer，验证角色、名称、值、动作编号背后的元素和 frame 记录保持一致。 真实 AppKit 对照入口：`node scripts/tests/macos-ax-batch-smoke.mjs <signed-ocu-executable> [baseline-executable]`，比较完整文本、实测读取耗时并验证点击后的新状态。
+ - macOS focused sheet 使用自己的窗口 ID，AX 树、截图和输入坐标均以面板为准。`query` 可按该 ID 回查 focused sheet；控件的 `AXWindow` 指向父文档时，用有界父链确认归属；读取预算结束后恢复默认 AX 超时，避免面板关闭成功却误报动作失败。弹窗关闭后旧 query 索引拒绝执行。显式停靠 sheet 时移动其父窗口，父窗口无法确认则报错。真实面板回归：`node scripts/tests/macos-sheet-smoke.mjs <signed-ocu-executable>`，使用临时文件和正常授权，不启用全局指针兜底。
+ - MCP 的 9 个核心 tools 的 description / input schema 按官方 `computer-use` 文案和参数面收敛，macOS 额外提供 `query`，尽量减少 host 侧提示词和 tool surface 偏差。
+ - JS REPL 的 API 和当前官方 code-first 形态对齐到异步 app binding，而不是把离散 tools 简单包成同步函数。snapshot 的 `windowPlacement` 以及 keyboard action 的 `keyMethod` 会转换成 native tool 的 snake_case 参数。实现不复制或运行 proprietary `@oai/*` package；协议和行为记录在 `docs/references/js-repl.md`。
+@@ -80,7 +80,7 @@
+ - 对真实 app 的 `get_app_state` / action tool 入口，当前只保留一层密码管理器 bundle denylist：bundle-id 直传时直接返回 safety denial；名称匹配时默认不解析到这些 app。终端、Chrome / Atlas 和系统组件不再属于内置阻止目标。
+ - 普通 app 的 element frame 当前按“窗口左上角为原点”的 window-relative 坐标输出，便于后续把 `element_index` 和截图坐标统一到同一套参考系。点击 AX 命中测试接收窗口点，仅加窗口屏幕原点；截图坐标在入口换算一次，元素索引点击不依赖截图。真实 AppKit 回归可运行 `node scripts/tests/macos-hit-test-smoke.mjs <signed-ocu-executable>`（需要现有辅助功能、录屏权限和 Retina 显示器）。
+ - 三个平台的显式 `get_app_state` 均支持 `include_ax` / `include_screenshot`，默认 true，至少保留一项。JS 对应 `includeAX` / `includeScreenshot`，CLI snapshot 提供同名连字符参数。关闭 AX 跳过树、焦点和选区，并使旧快照 / 查询索引及别名失效；关闭截图跳过捕获与编码，元素操作仍可用，截图坐标操作须重新获取图片。参数经 macOS app agent 转发；不改变动作回读，也不做自动图片去重。见 [按需观察](selective-observation.md)。
+-- 三平台 `set_value` 在成功返回前验证控件实际值，文本精确保留空白和 Unicode，空字符串可清空；只有原生数值 / 布尔属性采用对应类型比较。关闭完整动作回读不跳过验证，最多轮询 0.6 秒且不重写；失败应重新观察后再决定是否重试。见 [写入验证](set-value-verification.md)。
++- 三平台 `set_value` 在成功返回前验证普通控件实际值（macOS 已标记密码框仅确认写入被接受，不回读密码），文本精确保留空白和 Unicode，空字符串可清空；只有原生数值 / 布尔属性采用对应类型比较。关闭完整动作回读不跳过验证，最多轮询 0.6 秒且不重写；失败应重新观察后再决定是否重试。见 [写入验证](set-value-verification.md)。
+ - macOS 额外提供 `query` 和 `select_text`，当前 native surface 为 11 个工具；Linux / Windows 仍为 9 个核心工具。JS `app.selectText(elementIndex, text, {prefix?, suffix?, selection?})` 复用快照或 query 索引，支持选中文字及前后光标。按字面文本和 UTF-16 定位、拒绝歧义；写入前及返回前检查会话，验证文本未变且实际选区等于请求，即使关闭完整回读也不能省略验证。失败通过 native `isError` / JS 异常传出；结果刷新使用 read-only recovery，不通过激活、键盘或真实指针补救。
+ - `click` / `set_value` 在执行真实动作前后，会额外驱动一层透明 `SoftwareCursorOverlay` window：两者的移动阶段现在共用一条 heading-driven 的官方风格 motion 内核，显式把“当前 cursor 朝向”和“最终 resting pose”一起喂给选路器，优先生成需要时先掉头、再沿车头方向推进的 C 形/单侧大弧轨迹；首次显示时按官方 binary 的 fresh state 从 AppKit 全局 `(0,0)` window origin 生成起点，后续动作继续复用上一帧 visible tip。真正显示出来的 cursor 不再直接等于 path sample，而是经过一层独立的 visual dynamics 状态，把 visible tip、velocity、angle 和 fog/offset 持续推进。`click` 结尾会衔接 click pulse 和更明显但仍然很小的 rotate wobble，`set_value` 则只做 settle / idle，不给 pulse；两者收尾后会在目标点继续保持 idle 状态，等待下一次动作时 tip 保持 anchored、只保留可感知的小角度摆动；只有连续 30 秒没有新动作时才做 cleanup，这样连续 tool call 不会反复从 fresh `(0,0)` 起步；如果宿主在任务 / turn 结束时发出 `turn-ended`，cursor 会立即消失并清掉本轮位置状态。
+ - overlay 用目标点相对窗口的锚点跟随窗口移动；行进、settle、点击反馈和 idle 都读取最新缓存帧，发现位置变化时直接重定位可见 tip 并清掉旧速度。窗口帧在后台串行读取，最多 30 Hz、同时最多一个请求，避免 AX 阻塞渲染线程；优先读取快照持有的 AX 窗口，仅在没有 AX 元素时使用窗口列表，读取失败保留最后有效帧。只保留当前窗口的追踪状态，reset / idle 超时后释放；这层跟随只调整显示位置，输入投递仍走既有路径。
+diff --git a/docs/exec-plans/active/20261109-password-and-click-safety.md b/docs/exec-plans/active/20261109-password-and-click-safety.md
+index bab8b3f7..bf4b7196 100644
+--- a/docs/exec-plans/active/20261109-password-and-click-safety.md
++++ b/docs/exec-plans/active/20261109-password-and-click-safety.md
+@@ -13,7 +13,7 @@
+ 
+ ## 进度
+ 
+-- [ ] #178：Linux 密码值/选区保护，检查 Windows，真实回归。
++- [x] #178：Linux 密码值/选区保护，检查 Windows，真实回归。
+ - [ ] #164：macOS 批量读取、选区、query 与输入检查，真实回归。
+ - [ ] #181：不确定动作停止 fallback，真实慢按钮与已有点击回归。
+ - [ ] 每个 PR 同步最新 main，记录验证、评论 LGTM. Thanks! 并 Squash 合并。
+@@ -21,3 +21,5 @@
+ ## 决策
+ 
+ - 2026-11-09：用户授权依次处理上述三个 PR。既有作者证据用于设计复现，不替代维护者独立验证。
++
++- #178 已合并（5670ce3）；Windows 全套真实回归通过，运行 42633590037。Linux GTK 4 原始泄露独立复现，修复后 GTK 3/4 与 native CLI 通过。
+diff --git a/docs/histories/2026-11/20261108-2115-secure-field-values.md b/docs/histories/2026-11/20261108-2115-secure-field-values.md
+new file mode 100644
+index 00000000..3ca08a06
+--- /dev/null
++++ b/docs/histories/2026-11/20261108-2115-secure-field-values.md
+@@ -0,0 +1,39 @@
++## [2026-11-08 21:15] | Task: 密码框的值不再读取
++
++### 🤖 Execution Context
++* **Agent ID**: `claude-code`
++* **Base Model**: `claude-opus-5-5`
++* **Runtime**: `Claude Code CLI`
++
++### 📥 User Query
++> 快照、query、type_text、set_value 都会读密码框（`AXSecureTextField`）的 AXValue；改成从不读取。
++
++### 🛠 Changes Overview
++**Scope:** `OpenComputerUseKit`
++
++**Key Actions:**
++- **[isSecureTextField]**：快照渲染与 `ComputerUseService` 的 AXValue 读取先看 subrole，密码框一律返回 nil；渲染时 subrole 已在批量读取里，不多一次 AX 调用。
++- **[query]**：批量扫描带上 AXSubrole，密码框的值不参与匹配、不进结果。
++- **[set_value]**：密码框写入后不回读校验。
++
++### 🧠 Design Intent (Why)
++AppKit 的 `NSSecureTextField` 对 AXValue 回答空串。`type_text` 把空串当作当前文本，在其上拼接后整体写回：框里原有的 `hunter2-planted` 被替换成只剩 `X`，并报 "value changed after writing"。`set_value` 写入成功却因回读不到而报错，诱导重试。若某个 app 明文回答密码，它还会进入快照、query 结果和日志。不读取后，`type_text` 走键盘输入，在光标处插入；`set_value` 写入即返回。
++
++### ✅ Validation
++- `AXSemanticRenderingTests.testPasswordFieldValueNeverReachesTheSnapshot`：明文回答值的密码框，main 上值出现在快照中（失败），修复后通过。
++- `scripts/tests/macos-text-input-smoke.mjs` 新增密码框一段（真实 `NSSecureTextField`，值 `hunter2`，光标在末尾）：main 上 `type_text "X"` 后框内只剩 `X` 并报错（该段失败），`set_value` 写入后报 "could not verify"；修复后为 `hunter2X`，`set_value` 成功，快照不含密码，整套 smoke 通过。
++- `swift test`：454 项，8 跳过，0 失败。
++
++### 📁 Files Modified
++- `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AccessibilitySnapshot.swift`
++- `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift`
++- `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/AXSemanticRenderingTests.swift`
++- `scripts/tests/fixtures/MacOSTextInputFixture.swift`
++- `scripts/tests/macos-text-input-smoke.mjs`
++
++### Maintainer follow-up (2026-11-09)
++
++- 原补丁仍批量请求 AXValue，且未过滤 AXSelectedText；改为先读 metadata，普通字段再读值，快照缓存、query 与非缓存路径均覆盖。密码输入直接用键盘路径，写入完成后仍验证会话。
++- 独立真实 AppKit 对照：旧 main 追加 X 后把 hunter2 变成 X 并报错；修复后为 hunter2X，set_value 成功，普通文本、中文、emoji、光标、选区与 JS/CLI 回归通过。
++- 增加故意暴露秘密的 NSSecureTextField provider 及读取计数，snapshot / selected text / query 不请求密码属性；普通字段仍可读取。Swift 455 项，9 跳过，无失败。
++- 本机 Locked Use 未批准 dev 身份；使用同团队签名且已获批准的正式身份临时 app 测试，不改系统授权，不停服务。
+diff --git a/docs/password-fields.md b/docs/password-fields.md
+index 27f274ca..edaf40f1 100644
+--- a/docs/password-fields.md
++++ b/docs/password-fields.md
+@@ -1,10 +1,10 @@
+ # 密码字段
+ 
+-密码字段仍显示名称、角色和位置，观察结果不返回字段值或选中文字。Linux 使用 AT-SPI 的 `password text` 标记；Windows 使用 UIA 的 `IsPassword`，无法读取该标记时也不读取值或选区。Windows 的批量快照不预取 `ValuePattern.Value`，普通控件在确认非密码后读取。
++密码字段仍显示名称、角色和位置，观察结果不返回字段值或选中文字。macOS 使用 `AXSecureTextField`，快照与 query 先读取角色信息，再决定是否读取值，选区同样过滤。Linux 使用 AT-SPI 的 `password text` 标记；Windows 使用 UIA 的 `IsPassword`，无法读取该标记时也不读取值或选区。Windows 的批量快照不预取 `ValuePattern.Value`，普通控件在确认非密码后读取。
+ 
+ 这依赖应用正确标记密码控件，不按名称猜测。GTK 4 中关闭 visibility 的普通 GtkEntry 可能仍报告 `text`；这种未标记控件不能保证识别。截图由应用绘制，本规则不遮盖应用主动显示的明文。
+ 
+-Linux `set_value` 的内部验证暂时保留：不把读取值放进响应；密码控件若只提供圆点或空值，会报无法验证，调用方应重新观察，不直接重试。密码写入策略与 macOS 后续修复分别评审。
++Linux `set_value` 的内部验证暂时保留：不把读取值放进响应；密码控件若只提供圆点或空值，会报无法验证，调用方应重新观察，不直接重试。macOS 密码框的 `type_text` 使用键盘投递以保留已有内容和光标；`set_value` 只确认 AX 接受写入，不读取密码验证，不能把成功返回当成密码内容已验证。`select_text` 不支持按密码内容定位。
+ 
+ ## 回归
+ 
+@@ -20,3 +20,5 @@ GTK_A11Y=atspi NO_AT_BRIDGE=0 xvfb-run -a dbus-run-session -- \
+ `--runtime <baseline-runtime.py> --expect-leak` 用于 GTK 4 修复前对照。测试检查完整快照中普通字段仍可读，密码值不进入结果。既有 Linux native MCP 动作 smoke 另行运行。
+ 
+ Windows 的 observation 测试检查禁止的读取与缓存请求；真实 WPF fixture 添加 PasswordBox，并通过 native MCP 检查普通、聚焦并选中密码时的响应。现有 Windows observation workflow 会运行这些检查。
++
++macOS 可运行 `node scripts/tests/macos-text-input-smoke.mjs <signed-ocu-executable>`，再用 `OPEN_COMPUTER_USE_DISABLE_AX_READ_CACHE=1` 重跑。测试覆盖真实 NSSecureTextField 的追加和覆盖输入，以及故意暴露密码值的 provider：snapshot、选区、query 均不得请求该值。安装了 Locked Use 时，测试包须使用已批准的签名身份，不改变现有授权来强行通过。
+diff --git a/docs/releases/feature-release-notes.md b/docs/releases/feature-release-notes.md
+index c49b5576..ae8ca22d 100644
+--- a/docs/releases/feature-release-notes.md
++++ b/docs/releases/feature-release-notes.md
+@@ -4,6 +4,7 @@
+ 
+ | 日期 | 功能域 | 用户价值 | 变更摘要 |
+ | --- | --- | --- | --- |
++| 2026-11-08 | macOS 密码框 | 往已有内容的密码框 type_text 不再把整个密码换成新输入；set_value 不再误报失败；密码不会进入快照和 query。 | 读取 AXValue 前先看 subrole，`AXSecureTextField` 的值从不读取；type_text 改走键盘输入，set_value 不回读。 |
+ | 2026-11-08 | Linux 密码字段 | GTK 4 密码框的明文不再出现在快照里，Windows 同时保护密码值与选区。 | role 为 `password text` 的字段不读取值和选区；修复前 `GtkPasswordEntry` 的密码以明文出现在 `value` 和 tree 行。 |
+ | 2026-11-07 | Locked Use 输入监控 | 兼容独占设备时仍检查键盘、指针等输入类别，避免误报健康。 | 逐设备管理回调与清理，热插拔 / 输入错误使当前监控失效；现有回归通过，按维护者决定先合并，Karabiner / Secure Input 接管实测留待发版后贡献者复测。见 [说明](../locked-use-input-monitor.md)。 |
+ | 2026-11-07 | Locked Use 副屏遮罩 | 遮罩从创建时就放在目标屏幕上，避免依赖后续定位修正。 | 初始化改用屏幕局部坐标，保留严格覆盖检查；补物理双屏与左侧虚拟屏的真实前后对照。报告者锁屏环境的最终失败尚未完整复现，见 [验证说明](../locked-use-shield-placement.md)。 |
+diff --git a/docs/set-value-verification.md b/docs/set-value-verification.md
+index a7056c19..5ca8fcf4 100644
+--- a/docs/set-value-verification.md
++++ b/docs/set-value-verification.md
+@@ -24,3 +24,5 @@ await app.setValue(index, "");       // 清空
+ - Windows：`scripts/tests/windows-set-value-smoke.ps1 -NativePath <native-executable>`，真实 WPF 自定义 ValuePattern；已接入 Windows observation CI。
+ 
+ 测试使用自有窗口和数据，不修改个人应用。
++
++macOS 已标记的密码框例外：只确认 AX 写入被接受，不读取秘密验证；成功不表示内容已验证。普通控件仍使用上述回读验证。密码观察和平台差异见 [密码字段](password-fields.md)。
+diff --git a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AXSnapshotReadCache.swift b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AXSnapshotReadCache.swift
+index e04a6b06..4b3f2a37 100644
+--- a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AXSnapshotReadCache.swift
++++ b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AXSnapshotReadCache.swift
+@@ -55,6 +55,8 @@ final class AXSnapshotReadCache: NSObject {
+     func value(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+         let key = ElementKey(element: element)
+         if prefetched.insert(key).inserted { attributes[key] = batch(element) }
++        if (name == "AXValue" || name == "AXSelectedText"),
++           isSecureTextField(subrole: value(element, "AXSubrole") as? String) { return nil }
+         if let cached = attributes[key]?[name] { return cached.value }
+         let (error, value) = single(element, name)
+         if error == .success, let value { attributes[key, default: [:]][name] = .value(value); return value }
+@@ -91,8 +93,8 @@ final class AXSnapshotReadCache: NSObject {
+         return (error, flag.boolValue)
+     }
+ 
+-    private static let names = [
+-        "AXRole", "AXSubrole", "AXRoleDescription", "AXTitle", "AXDescription", "AXHelp", "AXValue",
++    static let names = [
++        "AXRole", "AXSubrole", "AXRoleDescription", "AXTitle", "AXDescription", "AXHelp",
+         "AXIdentifier", "AXSelected", "AXExpanded", "AXEnabled", "AXPlaceholderValue", "AXPlaceholder",
+         "AXPosition", "AXSize", "AXURL", "AXChildren", "AXRows", "AXVisibleChildren", "AXContents",
+     ]
+diff --git a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AccessibilitySnapshot.swift b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AccessibilitySnapshot.swift
+index cd3d4e4a..8a2fd66d 100644
+--- a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AccessibilitySnapshot.swift
++++ b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AccessibilitySnapshot.swift
+@@ -1361,7 +1361,18 @@ private func copyActions(_ element: AXUIElement) -> [String]? {
+     return actions as? [String]
+ }
+ 
++/// A password field's value is never read. AppKit answers an empty string, which type_text took for the field's text
++/// and replaced the whole password with the typed characters; an app that answers the text in clear would put the
++/// secret into snapshots, query matches and logs.
++func isSecureTextField(subrole: String?) -> Bool {
++    subrole == kAXSecureTextFieldSubrole as String
++}
++
+ private func attributeValue(of element: AXUIElement, attribute: String) -> CFTypeRef? {
++    if (attribute == kAXValueAttribute as String || attribute == kAXSelectedTextAttribute as String),
++       isSecureTextField(subrole: attributeValue(of: element, attribute: kAXSubroleAttribute) as? String) {
++        return nil
++    }
+     if let cache = AXSnapshotReadCache.current { return cache.value(element, attribute) }
+     var value: CFTypeRef?
+     let error = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
+@@ -2511,10 +2522,10 @@ extension SnapshotBuilder {
+         kAXRoleAttribute as String,
+         kAXTitleAttribute as String,
+         kAXDescriptionAttribute as String,
+-        kAXValueAttribute as String,
+         kAXIdentifierAttribute as String,
+         kAXPositionAttribute as String,
+         kAXSizeAttribute as String,
++        kAXSubroleAttribute as String,
+     ]
+ 
+     /// Use one bounded traversal so every app has the same visibility and match rules.
+@@ -2604,9 +2615,13 @@ extension SnapshotBuilder {
+             }
+         }
+         func str(_ i: Int) -> String? { (raw[i] as? String).map { String($0.prefix(1001)) } }
++        // Password classification precedes any value request, including batch fallback.
++        let value = isSecureTextField(subrole: str(6)) ? nil
++            : stringValue(of: element, attribute: kAXValueAttribute).map { String($0.prefix(1001)) }
+         return NodeScan(
+-            role: str(0), title: str(1), description: str(2), value: str(3), identifier: str(4),
+-            globalFrame: axFrame(position: raw[5], size: raw[6])
++            role: str(0), title: str(1), description: str(2),
++            value: value, identifier: str(3),
++            globalFrame: axFrame(position: raw[4], size: raw[5])
+         )
+     }
+ 
+diff --git a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift
+index 60a350ac..2a3ae172 100644
+--- a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift
++++ b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift
+@@ -1077,11 +1077,16 @@ public final class ComputerUseService {
+                 throw ComputerUseError.message("AXUIElementSetAttributeValue failed with \(result.rawValue)")
+             }
+ 
+-            try verifySetValueReadBack(requested: value, elementIndex: elementIndex, read: {
+-                // Direct AX reads: never verify against a cached snapshot value.
+-                var actual: CFTypeRef?
+-                return AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &actual) == .success ? actual : nil
+-            }, validate: { try requireUsableComputerUseSession() })
++            try requireUsableComputerUseSession()
++            // A password field's value is never read back: AppKit answers "" whatever it holds, so the check failed a
++            // write that had worked and invited sending it again.
++            if !isSecureTextField(subrole: stringValue(of: element, attribute: kAXSubroleAttribute)) {
++                try verifySetValueReadBack(requested: value, elementIndex: elementIndex, read: {
++                    // Direct AX reads: never verify against a cached snapshot value.
++                    var actual: CFTypeRef?
++                    return AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &actual) == .success ? actual : nil
++                }, validate: { try requireUsableComputerUseSession() })
++            }
+         } catch {
+             settleVisualCursor(at: cursorTarget)
+             throw error
+@@ -1900,6 +1905,7 @@ public final class ComputerUseService {
+     }
+ 
+     private func typeTextUsingAccessibility(_ text: String, on element: AXUIElement, pid: pid_t) throws -> Bool {
++        if isSecureTextField(subrole: stringValue(of: element, attribute: kAXSubroleAttribute)) { return false }
+         let attribute: String
+         let value: String
+         var caret: Int?
+@@ -2111,6 +2117,10 @@ public final class ComputerUseService {
+     }
+ 
+     private func stringValue(of element: AXUIElement, attribute: String) -> String? {
++        if (attribute == kAXValueAttribute as String || attribute == kAXSelectedTextAttribute as String),
++           isSecureTextField(subrole: stringValue(of: element, attribute: kAXSubroleAttribute)) {
++            return nil
++        }
+         var value: CFTypeRef?
+         let result = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
+         guard result == .success, let value else {
+diff --git a/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/AXSemanticRenderingTests.swift b/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/AXSemanticRenderingTests.swift
+index 5e0896d6..15bfc2cd 100644
+--- a/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/AXSemanticRenderingTests.swift
++++ b/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/AXSemanticRenderingTests.swift
+@@ -149,6 +149,19 @@ final class AXSemanticRenderingTests: XCTestCase {
+         }
+     }
+ 
++    func testPasswordFieldValueNeverReachesTheSnapshot() {
++        let fixture = Fixture()
++        let password = fixture.add(5, role: "AXTextField", title: "Password")
++        password.attributes["AXSubrole"] = "AXSecureTextField" as CFString
++        password.attributes["AXValue"] = "hunter2-planted" as CFString
++        password.attributes["AXSelectedText"] = "hunter2-selected" as CFString
++        password.settable = true
++        fixture.nodes[2]!.children.append(5)
++        let output = fixture.render(focused: 5)
++        assertAgentTargets(fixture, output, expected: [0, 1, 3, 4, 5])
++        XCTAssertFalse(output.lines.joined(separator: "\n").contains("hunter2"))
++    }
++
+     func testNamedCompactActionTargetKeepsItsFrameText() {
+         let fixture = Fixture()
+         let node = fixture.nodes[2]!
+diff --git a/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/AXSnapshotReadCacheTests.swift b/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/AXSnapshotReadCacheTests.swift
+index 4dcf0de5..c0d18e7d 100644
+--- a/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/AXSnapshotReadCacheTests.swift
++++ b/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/AXSnapshotReadCacheTests.swift
+@@ -3,6 +3,22 @@ import XCTest
+ @testable import OpenComputerUseKit
+ 
+ final class AXSnapshotReadCacheTests: XCTestCase {
++    func testPasswordReadsStopBeforeValueOrSelectionRequest() {
++        XCTAssertFalse(AXSnapshotReadCache.names.contains("AXValue"))
++        XCTAssertFalse(AXSnapshotReadCache.names.contains("AXSelectedText"))
++        let element = AXUIElementCreateApplication(120999)
++        var reads: [String] = []
++        let cache = AXSnapshotReadCache(batch: { _ in
++            ["AXSubrole": .value("AXSecureTextField" as CFString)]
++        }, single: { _, name in
++            reads.append(name)
++            return (.success, "secret" as CFString)
++        })
++        XCTAssertNil(cache.value(element, "AXValue"))
++        XCTAssertNil(cache.value(element, "AXSelectedText"))
++        XCTAssertTrue(reads.isEmpty)
++    }
++
+     func testEqualAXReferencesShareTheBatchAndAbsentValuesDoNotRefetch() {
+         var batches = 0, singles = 0
+         let cache = AXSnapshotReadCache(batch: { _ in
+diff --git a/scripts/tests/fixtures/MacOSTextInputFixture.swift b/scripts/tests/fixtures/MacOSTextInputFixture.swift
+index 5859d66c..469c7505 100644
+--- a/scripts/tests/fixtures/MacOSTextInputFixture.swift
++++ b/scripts/tests/fixtures/MacOSTextInputFixture.swift
+@@ -66,12 +66,25 @@ final class ProbeTextView: NSTextView {
+         }
+     }
+ }
++// Deliberately misbehaving provider: proves filtering happens before requesting secrets.
++final class ProbeSecureTextField: NSSecureTextField {
++    var exposeValue = false
++    var secretReads = 0
++    override func accessibilityAttributeValue(_ attribute: NSAccessibility.Attribute) -> Any? {
++        if exposeValue && (attribute == .value || attribute == .selectedText) {
++            secretReads += 1
++            return stringValue
++        }
++        return super.accessibilityAttributeValue(attribute)
++    }
++}
+ final class Controller {
+     let app: TextInputApplication
+     let window = NSWindow(contentRect: NSRect(x: 180, y: 180, width: 500, height: 330),
+         styleMask: [.titled], backing: .buffered, defer: false)
+     let view = ProbeTextView(frame: NSRect(x: 20, y: 100, width: 460, height: 190))
+     let field = NSTextField(frame: NSRect(x: 20, y: 40, width: 460, height: 30))
++    let secure = ProbeSecureTextField(frame: NSRect(x: 20, y: 5, width: 460, height: 30))
+     let sheetField = NSTextField(frame: NSRect(x: 20, y: 45, width: 320, height: 30))
+     var sheet: NSPanel?
+     let stateURL = URL(fileURLWithPath: CommandLine.arguments[1])
+@@ -85,9 +98,11 @@ final class Controller {
+         view.isRichText = false
+         view.setAccessibilityLabel("Document input")
+         field.setAccessibilityLabel("Secondary input")
++        secure.setAccessibilityLabel("Password input")
+         sheetField.setAccessibilityLabel("Sheet input")
+         window.contentView!.addSubview(view)
+         window.contentView!.addSubview(field)
++        window.contentView!.addSubview(secure)
+         view.moveFocus = { [weak self] in
+             guard let self else { return }
+             self.window.makeFirstResponder(self.field)
+@@ -102,7 +117,8 @@ final class Controller {
+             if cmd["reset"] as? Bool == true {
+                 if let sheet { window.endSheet(sheet); sheet.orderOut(nil); self.sheet = nil }
+                 view.valueWritable = true; view.selectedWritable = true; view.rejectSelectedWrite = false; view.rejectValueWrite = false; view.rejectCaretWrite = false; view.moveFocusOnProbe = false
+-                view.string = "hello world"; field.stringValue = "untouched"; sheetField.stringValue = "save.txt"
++                view.string = "hello world"; field.stringValue = "untouched"; secure.stringValue = "hunter2"; sheetField.stringValue = "save.txt"
++                secure.exposeValue = false; secure.secretReads = 0
+                 view.valueMode = "normal"
+                 view.valueWrites = 0; view.selectedWrites = 0
+             }
+@@ -123,8 +139,9 @@ final class Controller {
+                 window.beginSheet(panel)
+                 sheet = panel
+             }
++            if let expose = cmd["exposeSecureValue"] as? Bool { secure.exposeValue = expose; secure.secretReads = 0 }
+             let owner = target == "sheet" ? sheet! : window
+-            let input: NSView = target == "field" ? field : target == "sheet" ? sheetField : view
++            let input: NSView = target == "field" ? field : target == "secure" ? secure : target == "sheet" ? sheetField : view
+             if let text = cmd["text"] as? String {
+                 if input === view { view.string = text } else { (input as! NSTextField).stringValue = text }
+             }
+@@ -138,7 +155,7 @@ final class Controller {
+         }
+         let range = view.selectedRange()
+         let data = try! JSONSerialization.data(withJSONObject: [
+-            "serial": serial, "view": view.string, "field": field.stringValue, "sheet": sheetField.stringValue,
++            "serial": serial, "view": view.string, "field": field.stringValue, "secure": secure.stringValue, "secretReads": secure.secretReads, "sheet": sheetField.stringValue,
+             "selection": [range.location, range.length], "target": target,
+             "valueWrites": view.valueWrites, "selectedWrites": view.selectedWrites])
+         try? data.write(to: stateURL, options: .atomic)
+diff --git a/scripts/tests/macos-text-input-smoke.mjs b/scripts/tests/macos-text-input-smoke.mjs
+index dd8699eb..0776e238 100644
+--- a/scripts/tests/macos-text-input-smoke.mjs
++++ b/scripts/tests/macos-text-input-smoke.mjs
+@@ -154,6 +154,32 @@ try {
+   assert.equal(state().field,'untouched');
+   console.log('Focus change during capability lookup is rejected before writing.');
+ 
++  await reset();
++  await configure({target:'secure',selection:[7,0]});
++  await call('type_text',{text:'X'});
++  await waitFor(()=>state().secure==='hunter2X');
++  const secureState = text(await call('get_app_state',{include_screenshot:false}));
++  assert.doesNotMatch(secureState,/hunter2/);
++  const secureIndex = secureState.match(/(\d+) secure text field/)?.[1];
++  assert.ok(secureIndex,secureState);
++  await call('set_value',{element_index:secureIndex,value:'newpass'});
++  await waitFor(()=>state().secure==='newpass');
++  assert.equal(state().view,'hello world');
++  console.log('Password field: typing inserts at the caret, set_value succeeds, and the value never reaches the snapshot.');
++
++  await configure({target:'secure',exposeSecureValue:true});
++  const secret = state().secure;
++  const passwordObservation = await call('get_app_state',{include_screenshot:false});
++  assert.ok(!JSON.stringify(passwordObservation).includes(secret));
++  const byName = await call('query',{text:'Password input'});
++  assert.ok(!JSON.stringify(byName).includes(secret));
++  const byValue = await call('query',{text:secret,exact:true});
++  assert.ok(!JSON.stringify(byValue).includes('Password input'), 'Password matched by value');
++  await configure({target:'secure'}); // publish any reads made during snapshot/query
++  assert.equal(state().secretReads,0, 'Snapshot/query requested a password value or selection');
++  console.log('Password provider: snapshot, selected text and query do not request secret attributes.');
++
++
+   await reset();
+   worker = new WorkerJavaScriptSession({native});
+   const js = await worker.run(`var textApp = await cua.getApp(${JSON.stringify(appName)}, {initialState:false}); await textApp.typeText("JS");`);

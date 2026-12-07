@@ -1,0 +1,1 @@
+- [Swift tests under the agent sandbox](swift-tests-under-agent-sandbox.md) — owner rule: plain swift build/test unsandboxed, SwiftPM only; else run the prebuilt xctest bundle by class
