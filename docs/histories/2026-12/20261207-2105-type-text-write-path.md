@@ -32,9 +32,9 @@ Known limits:
 - Pid-posted keys may not reach a secure field in a background app.
 - Electron rich-text inputs (Lark/Feishu) lose the append path; whether `type_text` lands there is a manual merge gate (M-U6).
 - A field whose real text equals its placeholder attribute, with no static text below it, still counts as empty, so typed text replaces it.
-- After `click` on a background text field, the click's `AXFocused` write may make AppKit select the whole value. `type_text` then replaces that selection, so a field holding `hello` can end up holding only the typed text, where the old append left `helloX`. Unverified until the manual smoke result below is recorded. This check (M-U1) is a merge gate next to M-U3 and M-U6. If it shows select-all, the planned follow-up moves the caret to the end of the value after the click sets focus, only when the field was not focused before the click.
+- After `click` on a background text field, the click's `AXFocused` write may make AppKit select the whole value. `type_text` then replaces that selection, so a field holding `hello` can end up holding only the typed text, where the old append left `helloX`. The first M-U1 run on a signed build showed exactly this. Fixed on this branch: after the click's focus write, a single primary click on a non-password field that was not focused before the click moves the caret to the end of the value (`AXSelectedTextRange` = `{length, 0}`, UTF-16). M-U1 must run again on a new signed build.
 
-Manual smoke results (fixture `plans/261207-port-batch-1-click-text-safety/smoke/TextInputFixture.swift`; M-U1, M-U3 and M-U6 are merge gates): not run yet. Record here whether a `click` on a field holding `hello` followed by `type_text X` leaves `X` (AppKit selected all on focus) or `helloX`, for the default click and for `click_method: accessibility`.
+Manual smoke results (fixture `plans/261207-port-batch-1-click-text-safety/smoke/TextInputFixture.swift`; M-U1, M-U3 and M-U6 are merge gates): first run before the caret fix, M-U1 failed (`click` then `type_text X` on `hello` left `X`, for the default click and for `click_method: accessibility`; the released build left `helloX`). M-U3 was inconclusive and M-U6 not run. All three run again after the fix.
 
 ### 📁 Files Modified
 - `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/SecureTextField.swift`
@@ -43,6 +43,8 @@ Manual smoke results (fixture `plans/261207-port-batch-1-click-text-safety/smoke
 - `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AccessibilitySnapshot.swift`
 - `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AccessibilityAttributePrefetch.swift`
 - `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift`
+- `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ClickTextEntryFocus.swift`
+- `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/ClickTextEntryFocusTests.swift`
 - `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/SecureTextFieldTests.swift`
 - `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/SecureSnapshotRedactionTests.swift`
 - `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextReplacementTests.swift`

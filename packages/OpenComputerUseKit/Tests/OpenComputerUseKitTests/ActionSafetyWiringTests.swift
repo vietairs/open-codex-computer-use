@@ -82,6 +82,35 @@ final class ActionSafetyWiringTests: XCTestCase {
         XCTAssertLessThan(lookup, clickPoint)
     }
 
+    /// AppKit selects a field's whole text when the field takes focus, and type_text writes into the selection. So the
+    /// element click reads, before any input is sent, whether the clicked text-entry element already had focus, and
+    /// after the focus write moves the caret to the end through the checked helper. Every element click method runs
+    /// through the one dispatch switch, so this ordering covers all of them.
+    func testElementClickReadsPriorFocusBeforeClickingAndMovesTheCaretAfterTheFocusWrite() throws {
+        let lines = try body("    func click(", in: "ComputerUseService.swift")
+        let elementBranch = try XCTUnwrap(firstLine(containing: "lookupActionableElement(snapshot: snapshot", in: lines))
+        let branch = Array(lines[elementBranch...])
+        let priorFocus = try XCTUnwrap(
+            firstLine(containing: "clickTextEntryTargetBeforeClick(", in: branch),
+            "the element click must read the target's focus before the click"
+        )
+        let dispatch = try XCTUnwrap(firstLine(containing: "switch clickMethod", in: branch))
+        let focusWrite = try XCTUnwrap(firstLine(containing: "focusTextEntryAfterClick(", in: branch))
+        let caret = try XCTUnwrap(
+            firstLine(containing: "moveTextEntryCaretToEnd(", in: branch),
+            "the element click must move the caret to the end after its focus write"
+        )
+        XCTAssertLessThan(priorFocus, dispatch)
+        XCTAssertLessThan(dispatch, focusWrite)
+        XCTAssertLessThan(focusWrite, caret)
+        XCTAssertTrue(joined(branch).contains("readFocused: { liveIsFocused(element) }"))
+        XCTAssertTrue(joined(branch).contains("writeSelection: { writeClickedTextEntrySelection(element, $0) }"))
+
+        let helper = joined(try body("func writeClickedTextEntrySelection(", in: "ClickTextEntryFocus.swift"))
+        XCTAssertTrue(helper.contains("AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString"))
+        XCTAssertFalse(helper.contains("kAXValueAttribute"), "the caret move must never write the value")
+    }
+
     func testSecondaryActionReadsEnabledStateBeforePerformingTheAction() throws {
         let lines = try body("    func performSecondaryAction(", in: "ComputerUseService.swift")
         let lookup = try XCTUnwrap(firstLine(containing: "lookupActionableElement(", in: lines))
@@ -271,6 +300,7 @@ final class ActionSafetyWiringTests: XCTestCase {
         "ComputerUseService.swift:typeTextFocus",
         "ComputerUseService.swift:typeTextUsingAccessibility",
         "ComputerUseService.swift:editableDescendantTextValues",
+        "ClickTextEntryFocus.swift:readClickedTextEntryValue",
         "SecureTextField.swift:isSecretTextAttribute",
     ]
 

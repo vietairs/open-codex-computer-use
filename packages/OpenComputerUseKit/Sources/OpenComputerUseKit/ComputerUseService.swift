@@ -1024,6 +1024,18 @@ public final class ComputerUseService {
 
             moveVisualCursor(to: cursorTarget)
 
+            // Read before any input: once the click lands, AppKit has already focused the field and selected its text.
+            let textEntryTarget: ClickTextEntryTarget? = button == .left ? record.element.flatMap { element in
+                clickTextEntryTargetBeforeClick(
+                    role: record.role,
+                    clickCount: clickCount,
+                    // The snapshot's subrole stands in when the live read fails, so a known password field is never
+                    // taken for a plain one and its value never read for the caret move.
+                    readSubrole: { stringValue(of: element, attribute: kAXSubroleAttribute) ?? record.subrole },
+                    readFocused: { liveIsFocused(element) }
+                )
+            } : nil
+
             do {
                 switch clickMethod {
                 case .auto:
@@ -1071,13 +1083,21 @@ public final class ComputerUseService {
             }
 
             // A click on a background app's text field does not move its keyboard focus; an accessibility focus
-            // write does, without activating the app. Only a primary click means "put the caret here".
-            if button == .left, let element = record.element {
+            // write does, without activating the app. Only a primary click means "put the caret here", and a field
+            // that just took focus gets its caret at the end instead of AppKit's select-all.
+            if let textEntryTarget, let element = record.element {
                 focusTextEntryAfterClick(
-                    role: record.role,
-                    readSubrole: { stringValue(of: element, attribute: kAXSubroleAttribute) },
+                    textEntryTarget,
                     isFocusSettable: { isSettable(element: element, attribute: kAXFocusedAttribute) },
-                    setFocused: { writeClickedTextEntryFocus(element) }
+                    setFocused: { writeClickedTextEntryFocus(element) },
+                    moveCaretToEnd: {
+                        moveTextEntryCaretToEnd(
+                            readCharacterCount: { readClickedTextEntryCharacterCount(element) },
+                            readValue: { readClickedTextEntryValue(element) },
+                            isSelectionSettable: { isSettable(element: element, attribute: kAXSelectedTextRangeAttribute) },
+                            writeSelection: { writeClickedTextEntrySelection(element, $0) }
+                        )
+                    }
                 )
             }
 
