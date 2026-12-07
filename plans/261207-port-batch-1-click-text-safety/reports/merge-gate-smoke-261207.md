@@ -91,6 +91,21 @@ Instrumented run (temporary uncommitted file log, removed and rebuilt after; log
 
 Cause: the released build never posts keys to this field. Its old write path appended through AXValue (`value + text`), which Chromium applies. The branch now tries AXSelectedText, then posts keys, and pid-posted keys to the Electron prompt are not reliable. A likely fix: after a verified AXSelectedText no-op, fall back to the AXValue splice path when AXValue is settable (as the release did), and post keys only when neither accessibility write is possible. This changes the fix the owner chose, so it waits for the owner.
 
+## Fifth attempt (2026-12-08, build c906418, AXValue fallback): M-U1 PASS, M-U6 FAIL (text lands, call reports an error)
+
+Build: c906418 (after a verified AXSelectedText no-op, the checked AXValue splice runs; keys only when no accessibility write is possible), signed release script. `swift test`: 1114 tests, 5 skipped, 0 failures. Stage Manager off.
+
+M-U1 (fixture, reset to `hello`, not focused, before each click): default, `accessibility` and `app_post` all give `helloX`, caret `[6,0]`.
+
+M-U6 (Claude desktop, `smoke/mcp-drive.py`, same steps as before, one run):
+
+| Step | Prompt after | `type_text` result |
+|---|---|---|
+| Click prompt, `type_text "smoke text 1"` | `smoke text 1` | isError: "type_text value changed after writing; caret was not moved. Read the current text before retrying." |
+| Click a button, click prompt again, `type_text "X"` | `smoke text 1X` (no duplicate) | same error |
+
+The text now lands correctly, and the baseline check held (no double insert on the `X` call). But Chromium applies the AXValue write asynchronously: the immediate read-back does not see it yet, so the call reports a failure for a write that landed. A caller that retries on that error would insert the text twice, so this still blocks merge. Fix: give the AXValue read-back (and the caret read-back) the same bounded re-check the AXSelectedText path has, and always throw (never post keys) when it runs out. Nothing was sent; the prompt was cleared with set_value and read back empty.
+
 ## Verdict
 
-M-U1 and M-U3 pass. M-U6 still fails on c9f3181: the read-back catches the AXSelectedText no-op, but the key fallback loses text in the Electron prompt, where the released build used an AXValue append. PR #48 is not merge-ready until M-U6 passes on a new signed build.
+M-U1 and M-U3 pass. M-U6 still fails on c9f3181: the read-back catches the AXSelectedText no-op, but the key fallback loses text in the Electron prompt, where the released build used an AXValue append. PR #48 is not merge-ready until M-U6 passes on a new signed build. Fifth attempt (c906418): the AXValue fallback inserts the text correctly, but the immediate read-back reports an error for a write that landed; a bounded re-check is next.
