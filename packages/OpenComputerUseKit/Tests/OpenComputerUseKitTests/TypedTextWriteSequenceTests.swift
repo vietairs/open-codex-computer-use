@@ -807,6 +807,50 @@ final class TypedTextWriteSequenceTests: XCTestCase {
         XCTAssertEqual(element.writes, ["writeSelectedText(X)", "writeValue(Xhello)"])
     }
 
+    /// A write into the empty editor that never shows up: the value still reads "\n" after every re-check. That is the
+    /// unchanged field, never the text without its filler line break, so the call says the write may still appear and
+    /// sends no keys.
+    func testEmptyChromiumEditorWriteThatHasNotShownUpThrowsAndSendsNoKeys() throws {
+        let stale = { [self] in
+            noOpThenValueSplice(
+                value: "\n",
+                selection: CFRange(location: 0, length: 0),
+                lag: selectedTextReCheckLimit + 1,
+                valueAfter: [],
+                caretAfter: nil
+            )
+        }
+        let element = stale()
+        assertThrows(try write("smoke text 1", on: element), containing: "the AXValue write has not shown up yet")
+        XCTAssertEqual(element.writes, ["writeSelectedText(smoke text 1)", "writeValue(smoke text 1\n)"])
+
+        let outcome = deliver("smoke text 1", on: stale())
+        XCTAssertThrowsError(try outcome.result.get())
+        XCTAssertEqual(outcome.keyPosts, 0)
+    }
+
+    /// With the caret after the field's line break, the spliced value does not end in that line break, so nothing may be
+    /// dropped. A field that still reads "\n" is the unchanged field: the call says the write has not shown up, writes
+    /// no caret and sends no keys.
+    func testCaretAfterTheFieldLineBreakNeverAcceptsTheUnchangedField() throws {
+        let stale = { [self] in
+            noOpThenValueSplice(
+                value: "\n",
+                selection: CFRange(location: 1, length: 0),
+                lag: selectedTextReCheckLimit + 1,
+                valueAfter: [],
+                caretAfter: nil
+            )
+        }
+        let element = stale()
+        assertThrows(try write("X", on: element), containing: "the AXValue write has not shown up yet")
+        XCTAssertEqual(element.writes, ["writeSelectedText(X)", "writeValue(\nX)"])
+
+        let outcome = deliver("X", on: stale())
+        XCTAssertThrowsError(try outcome.result.get())
+        XCTAssertEqual(outcome.keyPosts, 0)
+    }
+
     /// Only the field's own last line feed may be missing from the read-back, and only that one UTF-16 unit.
     func testExpectedReadBacksDropOnlyTheFieldsOwnLastLineFeed() throws {
         func accepted(_ value: String, _ location: Int, _ length: Int, _ text: String) -> Set<String>? {
