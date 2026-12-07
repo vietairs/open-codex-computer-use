@@ -62,10 +62,10 @@ func typeTextNeedsTextFocusMessage(appName: String) -> String {
 }
 
 /// Runs the chosen route. `setValue` returns false only when nothing was written: no accessibility write was
-/// attempted, or an AXSelectedText write was read back and verified to have changed nothing. The text control then
-/// receives the text as posted keys. Once a write may have landed, `setValue` throws on any failure and nothing is
-/// sent again, so a half-applied write is never typed twice. A non-text focus fails closed with
-/// `typeTextNeedsTextFocusMessage`.
+/// attempted, or an AXSelectedText write was read back, verified to have changed nothing, and AXValue could not be
+/// written instead. The text control then receives the text as posted keys. Once a write may have landed, `setValue`
+/// throws on any failure and nothing is sent again, so a half-applied write is never typed twice. A non-text focus
+/// fails closed with `typeTextNeedsTextFocusMessage`.
 func deliverTypedText(
     focus: TypeTextFocus?,
     appName: String,

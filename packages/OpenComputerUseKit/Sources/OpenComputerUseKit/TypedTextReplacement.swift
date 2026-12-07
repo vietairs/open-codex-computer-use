@@ -62,16 +62,17 @@ let selectedTextReCheckLimit = 4
 /// control keeps its caret and rich text), otherwise into AXValue at the selection, followed by moving the caret to
 /// the end of the inserted text.
 ///
-/// False only when nothing was written: no write was attempted, or an AXSelectedText write was read back and verified
-/// to have changed nothing. Throws once a write was attempted and failed, may have landed, or could not be verified.
-/// Every check that can fail without a write runs before the first write, and nothing here posts keys: the caller
-/// sends keys only on false, so a write that may have half-landed is never typed a second time.
+/// False only when nothing was written: no write was attempted, or an AXSelectedText write was verified to have
+/// changed nothing and AXValue cannot be written. Throws once a write was attempted and failed, may have landed, or
+/// could not be verified. Each write's own checks run before that write, and nothing here posts keys: the caller sends
+/// keys only on false, so a write that may have half-landed is never typed a second time.
 ///
 /// An AXSelectedText write is trusted only when it is read back. Chromium's contenteditable answers .success to it and
 /// may insert nothing, so the value and selection are read first (unreadable: no write, false), and after the write
 /// the value is read again, re-checked a few times for an editor that applies it asynchronously. The typed text in
 /// place of the selection is success. A value and selection exactly as before is a verified no-op: nothing was written,
-/// so this returns false and the caller sends keys. Any other result throws.
+/// so with focus still on the field the text goes through the checked AXValue path, which Chromium does apply. Any
+/// other result throws.
 func writeTypedTextThroughAccessibility(_ text: String, isSecure: Bool, bindings: TypedTextWriteBindings) throws -> Bool {
     // A password field answers "" for its value, so any write here would replace the secret.
     if isSecure {
@@ -81,7 +82,20 @@ func writeTypedTextThroughAccessibility(_ text: String, isSecure: Bool, bindings
     if bindings.isSelectedTextSettable() {
         return try writeTypedTextThroughSelectedText(text, bindings: bindings)
     }
+    return try writeTypedTextThroughValue(text, bindings: bindings)
+}
 
+/// The AXValue splice at the selection, read back, followed by the caret write and its read-back. False only when no
+/// write was attempted: AXValue or the selection is not settable, unreadable, or the selection does not fit the value.
+///
+/// `afterIgnoredWrite` is the value and selection that an AXSelectedText write was verified to have left unchanged.
+/// A value or selection read here that differs from it means that write landed late, so this throws: splicing the text
+/// into that value, or returning false so the caller posts keys, would insert it twice.
+private func writeTypedTextThroughValue(
+    _ text: String,
+    bindings: TypedTextWriteBindings,
+    afterIgnoredWrite: (value: String, selection: CFRange)? = nil
+) throws -> Bool {
     let valueWritable = bindings.isValueSettable()
     let rangeWritable = bindings.isSelectionSettable()
     let originalValue = bindings.readValue()
@@ -90,6 +104,19 @@ func writeTypedTextThroughAccessibility(_ text: String, isSecure: Bool, bindings
         "type_text value_writable=\(valueWritable) range_writable=\(rangeWritable) "
             + "value_readable=\(originalValue != nil) selection_readable=\(originalSelection != nil)"
     )
+    if let unchanged = afterIgnoredWrite {
+        let valueMoved = originalValue.map { $0 != unchanged.value } ?? false
+        let selectionMoved = originalSelection.map {
+            $0.location != unchanged.selection.location || $0.length != unchanged.selection.length
+        } ?? false
+        if valueMoved || selectionMoved {
+            bindings.log("type_text selected_text_outcome=late")
+            throw ComputerUseError.stateUnavailable(
+                "type_text text or selection changed after the AXSelectedText write; no keys were sent. "
+                    + readTextFirstSuffix
+            )
+        }
+    }
     guard valueWritable, rangeWritable, let original = originalValue, let selection = originalSelection else {
         return false
     }
@@ -145,7 +172,8 @@ func writeTypedTextThroughAccessibility(_ text: String, isSecure: Bool, bindings
 }
 
 /// The AXSelectedText write with its read-back (see `writeTypedTextThroughAccessibility`). False only when nothing was
-/// written: the write was not attempted because it could not be verified, or it was verified to have changed nothing.
+/// written: the write was not attempted because it could not be verified, or it was verified to have changed nothing
+/// and the AXValue path that follows wrote nothing either.
 private func writeTypedTextThroughSelectedText(_ text: String, bindings: TypedTextWriteBindings) throws -> Bool {
     guard let original = bindings.readValue(), let selection = bindings.readSelection() else {
         bindings.log("type_text selected_text_outcome=unverifiable")
@@ -193,15 +221,16 @@ private func writeTypedTextThroughSelectedText(_ text: String, bindings: TypedTe
        after.location == selection.location, after.length == selection.length
     {
         bindings.log("type_text selected_text_outcome=unchanged re_checks=\(reChecks)")
-        // The caller posts keys next, and they go to whatever holds focus. The re-check took time, and a write
-        // ignored because focus left the field looks the same as one Chromium ignored, so focus is checked again.
+        // The AXValue write or the caller's keys come next, and keys go to whatever holds focus. The re-check took
+        // time, and a write ignored because focus left the field looks the same as one Chromium ignored, so focus is
+        // checked again before either.
         guard bindings.isStillFocused() else {
             throw ComputerUseError.stateUnavailable(
                 "type_text focus changed and the AXSelectedText write inserted nothing; no keys were sent. "
                     + readStateFirstSuffix
             )
         }
-        return false
+        return try writeTypedTextThroughValue(text, bindings: bindings, afterIgnoredWrite: (original, selection))
     }
     bindings.log("type_text selected_text_outcome=unexpected value_readable=\(current != nil) re_checks=\(reChecks)")
     throw ComputerUseError.stateUnavailable(

@@ -96,6 +96,32 @@ final class TypedTextWriteSequenceTests: XCTestCase {
             return element
         }
 
+        /// The AXSelectedText path whose write the app answers with .success and ignores: the value and selection read
+        /// back exactly as before. `valuePathValues` and `valuePathSelections` are what the AXValue path reads next.
+        static func selectedTextNoOp(
+            valueSettable: Bool,
+            valuePathValues: [String?] = [],
+            valuePathSelections: [CFRange?] = []
+        ) -> FakeElement {
+            let element = selectedTextPath(
+                after: TypedTextWriteSequenceTests.unchangedReReads,
+                selectionAfter: CFRange(location: 6, length: 5)
+            )
+            element.valueSettable = valueSettable
+            element.values += valuePathValues
+            element.selections += valuePathSelections
+            return element
+        }
+
+        /// The no-op above, then an AXValue splice of "X" over "world" that reads back as `valueAfter`.
+        static func selectedTextNoOpThenValuePath(valueAfter: String = "hello X") -> FakeElement {
+            selectedTextNoOp(
+                valueSettable: true,
+                valuePathValues: ["hello world", "hello world", valueAfter],
+                valuePathSelections: [CFRange(location: 6, length: 5), CFRange(location: 6, length: 5), CFRange(location: 7, length: 0)]
+            )
+        }
+
         var pauses: Int {
             log.filter { $0 == "pause" }.count
         }
@@ -145,7 +171,7 @@ final class TypedTextWriteSequenceTests: XCTestCase {
         return (result, keyPosts)
     }
 
-    private static let unchangedReReads: [String?] = Array(repeating: "hello world", count: 5)
+    fileprivate static let unchangedReReads: [String?] = Array(repeating: "hello world", count: 5)
 
     func testSelectedTextWriteIsVerifiedByReadingTheValueBack() throws {
         let element = FakeElement.selectedTextPath(after: ["hello X"])
@@ -162,31 +188,131 @@ final class TypedTextWriteSequenceTests: XCTestCase {
         )
     }
 
-    /// Chromium's contenteditable answers .success to the AXSelectedText write and inserts nothing. The value and the
-    /// selection stay as they were, so nothing landed and the caller may type the text as keys.
-    func testSelectedTextWriteThatChangesNothingReturnsFalseSoKeysAreSent() throws {
-        let element = FakeElement.selectedTextPath(after: Self.unchangedReReads, selectionAfter: CFRange(location: 6, length: 5))
+    /// Chromium's contenteditable answers .success to the AXSelectedText write and inserts nothing, but applies an AXValue
+    /// write. After that verified no-op, the text is spliced into AXValue through the same checks as the value path.
+    func testSelectedTextNoOpFallsBackToTheValueSpliceWithoutKeys() throws {
+        let element = FakeElement.selectedTextNoOpThenValuePath()
+        XCTAssertTrue(try write("X", on: element))
+        XCTAssertEqual(element.writes, ["writeSelectedText(X)", "writeValue(hello X)", "writeSelection(7,0)"])
+        XCTAssertEqual(element.pauses, 4)
+        XCTAssertEqual(
+            Array(element.log.suffix(15)),
+            [
+                "readSelection", "isStillFocused",
+                "isValueSettable", "isSelectionSettable", "readValue", "readSelection",
+                "readPlaceholders",
+                "readValue", "readSelection",
+                "isStillFocused", "writeValue(hello X)",
+                "isStillFocused", "readValue",
+                "writeSelection(7,0)", "readSelection",
+            ]
+        )
+
+        let delivered = FakeElement.selectedTextNoOpThenValuePath()
+        let outcome = deliver("X", on: delivered)
+        XCTAssertEqual(try outcome.result.get(), .setFocusedValue)
+        XCTAssertEqual(outcome.keyPosts, 0)
+        XCTAssertEqual(delivered.writes, ["writeSelectedText(X)", "writeValue(hello X)", "writeSelection(7,0)"])
+    }
+
+    /// After a verified no-op, a field whose AXValue cannot be written has had nothing written, so the caller sends keys.
+    func testSelectedTextNoOpWithoutASettableValueReturnsFalseSoKeysAreSent() throws {
+        let element = FakeElement.selectedTextNoOp(valueSettable: false)
         XCTAssertFalse(try write("X", on: element))
         XCTAssertEqual(element.writes, ["writeSelectedText(X)"])
         XCTAssertEqual(element.pauses, 4)
-        XCTAssertEqual(Array(element.log.suffix(2)), ["readSelection", "isStillFocused"])
+        XCTAssertEqual(
+            Array(element.log.suffix(6)),
+            ["readSelection", "isStillFocused", "isValueSettable", "isSelectionSettable", "readValue", "readSelection"]
+        )
 
-        let delivered = FakeElement.selectedTextPath(after: Self.unchangedReReads, selectionAfter: CFRange(location: 6, length: 5))
+        let delivered = FakeElement.selectedTextNoOp(valueSettable: false)
         let outcome = deliver("X", on: delivered)
         XCTAssertEqual(try outcome.result.get(), .postKeysToProcess)
         XCTAssertEqual(outcome.keyPosts, 1)
         XCTAssertEqual(delivered.writes, ["writeSelectedText(X)"])
     }
 
+    /// The AXValue write after a no-op is checked like any other: a read-back that does not match throws, and the text
+    /// is never sent again as keys.
+    func testSelectedTextNoOpThenUnconfirmedValueSpliceThrowsAndSendsNoKeys() throws {
+        let element = FakeElement.selectedTextNoOpThenValuePath(valueAfter: "hello Xy")
+        assertThrows(try write("X", on: element), containing: "value changed after writing")
+        XCTAssertEqual(element.writes, ["writeSelectedText(X)", "writeValue(hello X)"])
+
+        let delivered = FakeElement.selectedTextNoOpThenValuePath(valueAfter: "hello Xy")
+        let outcome = deliver("X", on: delivered)
+        XCTAssertThrowsError(try outcome.result.get())
+        XCTAssertEqual(outcome.keyPosts, 0)
+        XCTAssertEqual(delivered.writes, ["writeSelectedText(X)", "writeValue(hello X)"])
+    }
+
+    /// A selected-text write that lands after the no-op was verified shows up in the AXValue path's first read. Splicing
+    /// into that value, or posting keys, would insert the text twice, so the call throws before any other write.
+    func testSelectedTextThatLandsLateIsNeverWrittenAgainThroughTheValue() throws {
+        let landedLate = { () -> FakeElement in
+            FakeElement.selectedTextNoOp(
+                valueSettable: true,
+                valuePathValues: ["hello X", "hello X", "hello XX"],
+                valuePathSelections: [CFRange(location: 7, length: 0), CFRange(location: 7, length: 0), CFRange(location: 8, length: 0)]
+            )
+        }
+        let element = landedLate()
+        assertThrows(try write("X", on: element), containing: "changed after the AXSelectedText write")
+        XCTAssertEqual(element.writes, ["writeSelectedText(X)"])
+
+        let delivered = landedLate()
+        let outcome = deliver("X", on: delivered)
+        XCTAssertThrowsError(try outcome.result.get())
+        XCTAssertEqual(outcome.keyPosts, 0)
+        XCTAssertEqual(delivered.writes, ["writeSelectedText(X)"])
+    }
+
+    /// The same late landing in a field whose AXValue cannot be written: returning false would post the text as keys
+    /// on top of it, so the call throws instead.
+    func testSelectedTextThatLandsLateWithoutASettableValueSendsNoKeys() throws {
+        let landedLate = { () -> FakeElement in
+            FakeElement.selectedTextNoOp(
+                valueSettable: false,
+                valuePathValues: ["hello X"],
+                valuePathSelections: [CFRange(location: 7, length: 0)]
+            )
+        }
+        let element = landedLate()
+        assertThrows(try write("X", on: element), containing: "changed after the AXSelectedText write")
+        XCTAssertEqual(element.writes, ["writeSelectedText(X)"])
+
+        let delivered = landedLate()
+        let outcome = deliver("X", on: delivered)
+        XCTAssertThrowsError(try outcome.result.get())
+        XCTAssertEqual(outcome.keyPosts, 0)
+    }
+
+    /// A selected-text write that lands is the whole delivery: AXValue is not read or written, even when settable.
+    func testSelectedTextWriteThatLandsNeverTouchesTheValue() throws {
+        let element = FakeElement.selectedTextPath(after: ["hello X"])
+        element.valueSettable = true
+        XCTAssertTrue(try write("X", on: element))
+        XCTAssertEqual(element.writes, ["writeSelectedText(X)"])
+        XCTAssertFalse(element.log.contains("isValueSettable"))
+
+        let delivered = FakeElement.selectedTextPath(after: ["hello X"])
+        delivered.valueSettable = true
+        let outcome = deliver("X", on: delivered)
+        XCTAssertEqual(try outcome.result.get(), .setFocusedValue)
+        XCTAssertEqual(outcome.keyPosts, 0)
+        XCTAssertEqual(delivered.writes, ["writeSelectedText(X)"])
+    }
+
     /// The keys that follow a verified no-op go to whatever holds focus, so focus that left the field during the
     /// re-check stops the call instead.
     func testSelectedTextNoOpAfterFocusMovedThrowsAndSendsNoKeys() throws {
-        let element = FakeElement.selectedTextPath(after: Self.unchangedReReads, selectionAfter: CFRange(location: 6, length: 5))
+        let element = FakeElement.selectedTextNoOpThenValuePath()
         element.focusAnswers = [true, false]
         assertThrows(try write("X", on: element), containing: "focus changed")
         XCTAssertEqual(element.writes, ["writeSelectedText(X)"])
 
-        let delivered = FakeElement.selectedTextPath(after: Self.unchangedReReads, selectionAfter: CFRange(location: 6, length: 5))
+        let delivered = FakeElement.selectedTextNoOpThenValuePath()
         delivered.focusAnswers = [true, false]
         let outcome = deliver("X", on: delivered)
         XCTAssertThrowsError(try outcome.result.get())
@@ -276,10 +402,7 @@ final class TypedTextWriteSequenceTests: XCTestCase {
     func testSelectedTextDebugLogNamesTheOutcomeWithoutText() throws {
         let cases: [(FakeElement, String)] = [
             (FakeElement.selectedTextPath(after: ["hello X"]), "selected_text_outcome=inserted"),
-            (
-                FakeElement.selectedTextPath(after: Self.unchangedReReads, selectionAfter: CFRange(location: 6, length: 5)),
-                "selected_text_outcome=unchanged"
-            ),
+            (FakeElement.selectedTextNoOp(valueSettable: false), "selected_text_outcome=unchanged"),
             (FakeElement.selectedTextPath(after: Array(repeating: "hello worldX", count: 5)), "selected_text_outcome=unexpected"),
         ]
         for (element, expected) in cases {

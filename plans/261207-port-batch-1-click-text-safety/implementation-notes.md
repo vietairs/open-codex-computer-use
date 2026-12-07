@@ -107,3 +107,8 @@ Plan: [plan.md](plan.md). Log each decision, deviation, surprise and edge case w
 - Why: the re-check adds about 160 ms between the last focus check and the key post, and keys go to whatever holds focus; an ignored write also looks like a write aimed at a field that lost focus.
 - Evidence: reports/selected-text-verify-check-261208.md.
 - Reversibility: remove the guard in the unchanged branch of `writeTypedTextThroughSelectedText` and the new test.
+
+- What: after a verified AXSelectedText no-op (focus still on the field), type_text now falls through to the checked AXValue splice path (helper `writeTypedTextThroughValue`, shared with the no-AXSelectedText branch); false (keys) only when that splice cannot be attempted.
+- Why: fourth M-U6 run: Chromium ignores AXSelectedText and loses pid-posted keys (12 for `smoke text 1`), but applies an AXValue write, as the released build did.
+- Evidence: reports/axvalue-fallback-fix-261208.md; red run reports/axvalue-fallback-red-261208.log (3 new tests fail, exit 1), then sequence and full swift test exit 0.
+- Reversibility: in the unchanged branch of `writeTypedTextThroughSelectedText`, return false instead of calling `writeTypedTextThroughValue`; revert the four new tests.
