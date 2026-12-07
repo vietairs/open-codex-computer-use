@@ -68,3 +68,18 @@ In /Users/hvnguyen/Projects/open-codex-computer-use, continue the cortex --auto 
 - [x] 10. Pre-merge review round 1: no Critical/High/Medium, no code change (round 2 skipped); docs stage fixed RELIABILITY.md, SECURITY.md, type_text history. Commit a30ffe1 pushed; review reply posted (issuecomment-7480565239).
 - PR #48 is merge-ready apart from the owner gates M-U1, M-U3, M-U6 (signed build). Never auto-merge.
 - Open owner questions: file low items in follow-ups.md; split the commit or not; commit the plan dir (docs reference plans/ files).
+- Owner answers logged (auto-decisions entry 9). follow-ups.md items 7-9 added; plan folder committed (31c24b2); PR body has Rollback note. Run stops here: merge-ready apart from M-U1, M-U3, M-U6.
+
+## Checkpoint 2026-12-07 (merge-gate hand checks)
+- Signed release build of 31c24b2 (Developer ID, notarization skipped). Results: reports/merge-gate-smoke-261207.md.
+- M-U1 FAIL: click selects all, type_text then replaces the field ("hello" -> "X"); installed 0.3.12-vietairs.2 gives "helloX". Follow-up 1 needed before merge.
+- M-U3 inconclusive (Claude desktop stand-in, window off stage; same behavior on both builds). M-U6 not run.
+- Next: owner decides on implementing follow-up 1 in PR #48; then rebuild and rerun M-U1, M-U3, M-U6 on an on-stage Electron window.
+- Owner chose to fix follow-up 1 in PR #48 (auto-decisions entry 10).
+- Running: Workflow wf_acc53bae-2d8 (task wgauzijf9), script /Users/hvnguyen/.claude/projects/-Users-hvnguyen-Projects-open-codex-computer-use/9dda99ab-3358-49e0-8572-54c1fd704478/workflows/scripts/port-batch-1-caret-fix-wf_acc53bae-2d8.js. Reports: reports/caret-fix-261207.md, reports/caret-fix-verify-261207.md.
+- Next: commit with explicit paths (unsandboxed git), push, rebuild signed release (OPEN_COMPUTER_USE_NOTARIZE=skip), rerun M-U1 with smoke/TextInputFixture (field index 2, reset target view). M-U3/M-U6 need an on-stage Electron window. Never merge without the Yes/No merge question.
+
+### Resume prompt
+```
+In /Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety, continue PR #48 (feat/port-batch-1-click-text-safety). Read plans/261207-port-batch-1-click-text-safety/pipeline-progress.md (last checkpoint), reports/merge-gate-smoke-261207.md and auto-decisions entry 10 first. Decided: M-U1 failed; fix follow-up 1 (caret to end after click focus, only if the field was not focused before) in this PR. If Workflow wf_acc53bae-2d8 is gone, read its journal (subagents/workflows/wf_acc53bae-2d8/journal.jsonl) and reports/caret-fix-*.md, else re-run its script. Then commit, push, rebuild signed, rerun M-U1; M-U3/M-U6 need an on-stage Electron window. Never merge without a Yes/No question quoting the merge command.
+```

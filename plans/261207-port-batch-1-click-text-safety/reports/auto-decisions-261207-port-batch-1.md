@@ -44,3 +44,8 @@
 - Low items: file the drag timestamp override, the secondary-action descriptor wording and the settable-check throw in follow-ups.md (items 7-9); accept L4-L6.
 - Commit split: keep one commit; the PR body says rollback reverts the whole PR.
 - Plan folder: commit it with the PR (without ship-gate.state and the three outdated m-b3 smoke files) so the doc links resolve.
+
+## 10. Merge-gate hand checks and follow-up 1 (owner) — 2026-12-07
+- Hand checks run on a signed release build of 31c24b2 (reports/merge-gate-smoke-261207.md). M-U1 FAIL (select-all, "hello" -> "X"; released build gives "helloX"). M-U3 inconclusive (Claude desktop stand-in, window off stage, same as released build). M-U6 not run.
+- Owner: allowed `!dist` in the engineer .ckignore; approved Claude desktop as the Electron stand-in; chose to implement follow-up 1 in PR #48.
+- Next: caret-to-end fix, tests, push, rebuild, rerun M-U1. M-U3/M-U6 still need an on-stage Electron window.
