@@ -1,0 +1,21 @@
+[
+  {
+    "tool": "get_app_state",
+    "args": {
+      "app": "Lark"
+    }
+  },
+  {
+    "tool": "type_text",
+    "args": {
+      "app": "Lark",
+      "text": "smoke text 1"
+    }
+  },
+  {
+    "tool": "get_app_state",
+    "args": {
+      "app": "Lark"
+    }
+  }
+]

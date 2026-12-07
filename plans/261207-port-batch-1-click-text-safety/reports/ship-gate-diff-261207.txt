@@ -1,0 +1,2353 @@
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index 5a94421..350e07d 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -79,17 +79,17 @@ This repository has now converged from a template into a local `computer-use` pr
+ - The overlay no longer relies on a temporary `terminal settle` patch to fix the tail; the main line has now uniformly moved to a two-layer model where "the path layer supplies the target point, the visual-dynamics layer supplies the visible pose", so the move's final segment, pulse, and idle all share the same state, and there is no longer a tail where, once the endpoint is locked, only an in-place angle flip remains.
+ - The overlay's render input has also expanded from a single `rotation` to `rotation + cursorBodyOffset + fogOffset + fogScale`, letting velocity lag genuinely show up on screen rather than existing only in the main loop's internal state; `rotation` is now approximated by the same layering as the binary's `SoftwareCursorStyle.angle + CursorView._animatedAngleOffsetDegrees`, no longer compressing "the main heading that follows the direction of motion" and "the small wiggle offset" into a single constrained small angle.
+ - Action-type tools use a "non-invasive first, physical-pointer path explicit opt-in" strategy for ordinary apps:
+-  - `perform_secondary_action` only executes AX actions already exposed by the target element; AppKit custom action descriptors like Safari's (e.g. `Name:close tab ...`) are shown with a short name that maps accurately back to the filtered original AX action, avoiding raw/rendered action mismatches; when a short name conflicts with another display name or any other original AX action (including filtered-out actions, case-insensitively), the full descriptor is kept, ensuring the output selector is not preempted by an exact match against a raw action; an invalid or ambiguous action returns the official-style `... is not a valid secondary action for ...`, and the fixture's `Raise` path no longer prepares global physical pointer input just for testing
++  - `perform_secondary_action` only executes AX actions already exposed by the target element; AppKit custom action descriptors like Safari's (e.g. `Name:close tab ...`) are shown with a short name that maps accurately back to the filtered original AX action, avoiding raw/rendered action mismatches; when a short name conflicts with another display name or any other original AX action (including filtered-out actions, case-insensitively), the full descriptor is kept, ensuring the output selector is not preempted by an exact match against a raw action; an invalid or ambiguous action returns the official-style `... is not a valid secondary action for ...`, and the fixture's `Raise` path no longer prepares global physical pointer input just for testing; before the action it reads the element's `AXEnabled` live and refuses a disabled control ("element N is disabled, so nothing was sent") without sending anything; menu items and menu-bar items are exempt, and an unreadable value is let through
+   - `set_value` first uses `AXUIElementIsAttributeSettable(kAXValueAttribute)` to determine whether the target is genuinely a settable-value element, only calling `AXUIElementSetAttributeValue` when it is settable; when not settable, it returns the official-style non-settable error rather than falling back to keyboard input, the clipboard, or an undisclosed text-replacement interface
+   - `click.click_method` is an optional extension in the open-source version, supporting `auto` (default), `accessibility`, `app_post`, `sky_click`, and `global`. When no parameter is passed, the original automatic routing continues to be used; explicit modes never silently fall back to another implementation. `accessibility` only accepts `element_index`; the other mouse paths can use `element_index`'s computed landing point or raw `x/y` coordinates.
+-  - The `auto` left-click path for an element-targeted `click` first tries native-list `AXSelectedChildren` selection, then tries genuinely semantic activation actions such as `AXPress` / `AXConfirm` / `AXOpen`; if the target itself is not clickable, it further tries its descendant AX elements (e.g. a cell exposing `AXOpen` under a Finder sidebar row, but never a window title-bar close / minimize / zoom / full-screen button) and AX hit-test results near the hit point, and finally falls into the existing non-AX branch: when the global-pointer environment variable is not enabled it uses `postToPid`-directed mouse events, and when enabled it directly uses global HID events. No click path raises a window or sets `kAXMainAttribute` / `kAXFocusedAttribute` on one, not even for a click on a window element: when no press-style action handles such a target, `auto` falls through to the same non-AX branch and explicit `click_method=accessibility` fails with its usual error, so the user's window order is never changed. `click_count` must be a whole number from 1 to 3 (a single, double or triple click; JSON booleans and numeric strings are refused); `click_count > 1` also prefers repeating an available AX action.
++  - The `auto` left-click path for an element-targeted `click` first tries native-list `AXSelectedChildren` selection, then tries genuinely semantic activation actions such as `AXPress` / `AXConfirm` / `AXOpen`; if the target itself is not clickable, it further tries its descendant AX elements (e.g. a cell exposing `AXOpen` under a Finder sidebar row, but never a window title-bar close / minimize / zoom / full-screen button) and AX hit-test results near the hit point, and finally falls into the existing non-AX branch: when the global-pointer environment variable is not enabled it uses `postToPid`-directed mouse events, and when enabled it directly uses global HID events. No click path raises a window or sets `kAXMainAttribute` / `kAXFocusedAttribute` on one, not even for a click on a window element: when no press-style action handles such a target, `auto` falls through to the same non-AX branch and explicit `click_method=accessibility` fails with its usual error, so the user's window order is never changed. `click_count` must be a whole number from 1 to 3 (a single, double or triple click; JSON booleans and numeric strings are refused); `click_count > 1` also prefers repeating an available AX action. Every AX answer in this chain goes through one stop rule (`ClickOutcomeGrading`): only `actionUnsupported`, `illegalArgument`, `notImplemented` and `invalidUIElement` (plus the six "not applied" codes for the `AXSelectedChildren` write) prove the app ran nothing and let the chain try its next way; `failure`, `cannotComplete`, `attributeUnsupported` (except on `AXOpen`) and `noValue` mean the app may have acted, so the click throws an error saying it may have run and to call `get_app_state`, and no other click method is tried. A `click_count > 1` press refused after an earlier press went out throws the same way. Unlike the `sky_key` menu note this is an error, so a `perform_actions` batch stops there. Before any of this, an element-index click (every `click_method`) reads `AXEnabled` live and refuses a disabled control before moving the cursor or sending input; menu items and menu-bar items are exempt.
+   - Explicit `click_method=accessibility` only executes the AX semantic actions above; explicit `click_method=app_post` bypasses AX candidates and descendant scanning, sending `mouseMoved` / down / up directly to the target process via `CGEvent.postToPid`; explicit `click_method=sky_click` accepts only left single/double clicks and only on macOS — it verifies (through the validation it shares with `sky_key`) that the current snapshot's `CGWindowID` still exists and is owned by the same PID, that the app is not hidden and the window not minimized (a window reported off screen needs a positive "not minimized" read from accessibility), and, for a window that is not on screen on the current Space or whose Space cannot be read, that the session is known to be unlocked regardless of `OPEN_COMPUTER_USE_ALLOW_LOCKED`; a covered window is a valid target; a window on another Desktop is refused, because accessibility does not list it and so cannot confirm it is not minimized. When the target app is frontmost no synthetic focus is used, so the window must already be the app's focused window and positively on the current Space (`SkyClickValidationProbes`). It then briefly puts the target app into a synthetic-active state only via `SLPSPostEventRecordTo` (never sending a defocus record to a genuinely foreground app), then sends a target move, a `(-1,-1)` primer, and the real down/up following a Chromium-compatible recipe. Each mouse event is delivered through both a dynamically-resolved `SLEventPostToPid` and the public `postToPid`, carrying window-local location, PID/window, and click-group fields; after the renderer settles, only the target's synthetic-active state is undone. `sky_click`'s action-result snapshot refresh also prohibits activate / `AXRaise` recovery, failing outright when the target state is momentarily unreadable. It does not change `auto`, and does not fall back if any step fails. Explicit `click_method=global` likewise bypasses AX but sends system-level pointer events via `.cghidEventTap`. `global` also requires `OPEN_COMPUTER_USE_ALLOW_GLOBAL_POINTER_FALLBACKS=1` to be set, otherwise the request is rejected before moving the visual cursor or sending input.
+   - `type_text.key_method` and `press_key.key_method` (also on `perform_actions` steps) are an optional extension supporting `auto` (default) and `sky_key`; a non-string, empty or unknown value is an argument error, never a silent `auto`. `auto` keeps the existing delivery. Explicit `key_method=sky_key` (macOS only, `SkyKeyboardDispatcher`) refuses while the screen is locked or the lock state is unknown regardless of `OPEN_COMPUTER_USE_ALLOW_LOCKED`, checks that the snapshot's `CGWindowID` still exists and is owned by the same PID (it need not be on-screen), needs a state received for the app in this session (a single action never builds one, because the default build can unhide a hidden app), refuses hidden apps, minimized windows and Stage Manager off-stage windows before any record is posted, then posts the same target-only synthetic-active record as `sky_click` plus the key-window record pair, confirms through the app's `AXFocusedWindow` that the snapshot's window became key (or, when the target app is already frontmost, that it already is key), sends the keys through the ordinary `postToPid` path and releases the synthetic state. A one-character command chord presses the matching enabled menu item of the target's own menu bar through `AXPress`; the walk skips the Apple menu and the application menu's submenus, fails when more than one item matches, and is bounded by a node budget, a time budget and a per-element AX messaging timeout. `type_text` keeps the text-focus gate of `auto` but always sends key events. `sky_click` and `sky_key` serialize on one synthetic-focus lock owned by `SkyLightSPI`, so concurrent sessions of the shared agent cannot interleave focus records. A failed release after delivery, and a menu-item press that timed out (`kAXErrorCannotComplete`, so the command may have run), are reported as notes on a successful result, and inside `perform_actions` on that step's line. The action-result refresh is read-only, and a batch containing a `sky_key` step uses the read-only final refresh.
+   - For a `text` summary line synthesized by the renderer, `click` no longer clicks the parent container's center by default; such elements use a left-side safe anchor instead. For descendant candidates of ordinary rows/containers/text, right-side compact hover actions are also filtered out (e.g. the "done" checkmark in a Lark/Electron conversation list), avoiding a main-row click being misfired as a side action; for WebArea-synthesized text in apps like Electron/Lark, it first looks for a nearby row-level `AXPress` ancestor and executes it silently, avoiding clicking the row with a physical mouse. Browser WebAreas (e.g. Chrome/GitHub) do not go through this Electron-scoped row-level-ancestor click optimization, and still use the generic link/container click path. If the hit point only resolves back to a page-spanning Electron/WebArea-level AX element, it no longer continues scanning the entire large container's descendant candidates, avoiding a single row click being intercepted by a distant clickable element.
+   - `AXUIElementCopyElementAtPosition` performs coordinate hit-testing, resolving coordinate clicks back into actionable AX elements wherever possible
+-  - `CGEvent.postToPid` sends keyboard events in a directed manner, avoiding stealing the foreground for `type_text` / `press_key`; `type_text` batches text into small groups of `keyboardSetUnicodeString` events by Unicode extended grapheme cluster, avoiding Chinese punctuation, emoji/surrogate pairs, and combining characters being split apart per UTF-16 code unit and getting reordered or malformed inside Electron rich-text inputs. If the currently focused element's `AXValue` is settable, `type_text` prefers appending to the editable content and writing back `AXValue`; this covers the case where Feishu / Electron rich-text inputs unreliably receive background keyboard events, and it filters known placeholder hints to avoid splicing the placeholder into the draft; if the currently focused element is not an editable text target, or no focus can be confirmed, `type_text` errors out requiring the caller to first click the text input area or use `set_value`, no longer treating an ineffective background keyboard delivery as success. `type_text` (single call and `perform_actions` step) never activates the target app, not even briefly: a background app reports no app-level `AXFocusedUIElement`, so the snapshot falls back to the deepest rendered control whose own `AXFocused` is true (read in the batched per-node attribute call; windows and other containers never count), and a batch step re-reads `AXFocused` live on the pinned focus and the pinned text-entry elements. A click delivered to a background app does not move its keyboard focus, so a primary `click` by `element_index` (single call and `perform_actions` step) on a text-entry control (`AXTextField`, `AXTextArea`, `AXTextView`, `AXComboBox`, `AXSecureTextField`, or subrole `AXSearchField` / `AXSecureTextField`) whose `AXFocused` is settable then writes `AXFocused = true` on it: a plain accessibility write with no activation, raise, or SkyLight call, after which the app-level `AXFocusedUIElement` is the field and `type_text` / `press_key` reach it. A refused write leaves the click result standing and `type_text` still fails closed. `set_value` accepts `""` to clear a field; `press_key`'s xdotool parser covers common aliases from the official binary's key table such as `BackSpace`, `Page_Up`, `Prior` / `Next`, `F1...F12`, and `KP_*`
++  - `CGEvent.postToPid` sends keyboard events in a directed manner, avoiding stealing the foreground for `type_text` / `press_key`; `type_text` batches text into small groups of `keyboardSetUnicodeString` events by Unicode extended grapheme cluster, avoiding Chinese punctuation, emoji/surrogate pairs, and combining characters being split apart per UTF-16 code unit and getting reordered or malformed inside Electron rich-text inputs. When the focused text-entry element's `AXSelectedText` is settable, `type_text` writes the text there, replacing the selection and keeping the caret; otherwise, when `AXValue` and `AXSelectedTextRange` are settable and readable, it splices the text into `AXValue` at the selection (UTF-16 ranges, a known placeholder counts as empty), reads the value back and moves the caret to the end of the inserted text; when neither applies, it posts the text as keys. Once an accessibility write was attempted, any refusal or unverifiable result is an error that asks the caller to read the current text first, and the text is never resent as keys. A password field (role or subrole `AXSecureTextField`) always gets posted keys, and snapshots never show the `AXValue` or `AXSelectedText` of such a field; if the currently focused element is not an editable text target, or no focus can be confirmed, `type_text` errors out requiring the caller to first click the text input area or use `set_value`, no longer treating an ineffective background keyboard delivery as success. `type_text` (single call and `perform_actions` step) never activates the target app, not even briefly: a background app reports no app-level `AXFocusedUIElement`, so the snapshot falls back to the deepest rendered control whose own `AXFocused` is true (read in the batched per-node attribute call; windows and other containers never count), and `type_text` (single call and batch step) reads the focus live through `liveFocusedElement(pinned:)`, which re-reads `AXFocused` on the pinned focus and the pinned text-entry elements when the app-level focus is nil. A click delivered to a background app does not move its keyboard focus, so a primary `click` by `element_index` (single call and `perform_actions` step) on a text-entry control (`AXTextField`, `AXTextArea`, `AXTextView`, `AXComboBox`, `AXSecureTextField`, or subrole `AXSearchField` / `AXSecureTextField`) whose `AXFocused` is settable then writes `AXFocused = true` on it: a plain accessibility write with no activation, raise, or SkyLight call, after which the app-level `AXFocusedUIElement` is the field and `type_text` / `press_key` reach it. A refused write leaves the click result standing and `type_text` still fails closed. `set_value` accepts `""` to clear a field; `press_key`'s xdotool parser covers common aliases from the official binary's key table such as `BackSpace`, `Page_Up`, `Prior` / `Next`, `F1...F12`, and `KP_*`
+   - `scroll.pages` aligns with the official `1.0.755`'s `number` schema, supporting fractional page counts; when the page count is an integer and the target exposes `AXScroll*ByPage`, it prefers the AX action, otherwise it sends a scroll event directed at the target process via `CGEvent.postToPid`
+-  - `drag` is still a coordinate-only API, but by default it no longer uses global `.cghidEventTap` mouse events; it now defaults to sending mouse move / down / dragged / up events directed via `CGEvent.postToPid`, avoiding moving the user's real hardware cursor; the `x/y` of these coordinate tools is first interpreted as screenshot-pixel coordinates, then mapped back to window-point / Quartz global coordinates based on the ratio between the screenshot's pixel dimensions and the target window's bounds, avoiding a Retina window's 2x pixels being mistaken for 1x points and causing the click to land in the wrong place
++  - `drag` is still a coordinate-only API, but by default it no longer uses global `.cghidEventTap` mouse events; it now defaults to sending mouse move / down / dragged / up events directed via `CGEvent.postToPid`, avoiding moving the user's real hardware cursor; the `x/y` of these coordinate tools is first interpreted as screenshot-pixel coordinates, then mapped back to window-point / Quartz global coordinates based on the ratio between the screenshot's pixel dimensions and the target window's bounds, avoiding a Retina window's 2x pixels being mistaken for 1x points and causing the click to land in the wrong place; both drag paths create the left-button release before pressing, and if any step after the press fails they post that release once at the last delivered point, so a failed drag never leaves the button held (a successful drag posts exactly the same events as before)
+   - In the default configuration, with the environment variable not enabled, `click` / `scroll` / `drag` do not go through the global `.cghidEventTap`, so they never move or hijack the user's real mouse; `OPEN_COMPUTER_USE_ALLOW_GLOBAL_POINTER_FALLBACKS=1` is the process-level safety gate for the global-pointer capability, and explicit `click_method=global` must still pass through this authorization. The default path no longer calls `NSRunningApplication.activate` for the sake of a fallback. `drag`'s result includes a `Drag delivered via ...` text item after the snapshot text and before the screenshot, stating whether this call used the `app_post` directed delivery or the global-pointer path; on the default path it also states that `postToPid` events do not go through the window server, and therefore cannot drive window-server drag sessions such as window moving, text drag-selection, or Finder drag-and-drop. `drag`'s tool description likewise documents this limitation and the corresponding environment variable. Once the global path is explicitly enabled, dragging delivers to the HID tap using the default event source, interpolating by distance and writing a displacement delta at each step; on macOS 26+, the down / dragged / up events also share a single gesture-event number, letting the window server recognize the real drag session needed for window moving, text drag-selection, and Finder drag-and-drop
+ 
+ **Input simulation is PID-targeted by default.** All keyboard and mouse events are dispatched to the target app's PID via `CGEvent.postToPid` or AX `performAction`, so the target app does not need to be frontmost and the user's hardware cursor is never moved. Global pointer fallbacks (`clickGlobally` / `scrollGlobally` / `dragGlobally`) exist in the codebase but are gated behind `OPEN_COMPUTER_USE_ALLOW_GLOBAL_POINTER_FALLBACKS=1` and are never active in production use. This design enables full background operation — MCP tools can drive any app without stealing focus or disrupting the user's active workflow.
+diff --git a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AccessibilityAttributePrefetch.swift b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AccessibilityAttributePrefetch.swift
+index 3a01b54..2144255 100644
+--- a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AccessibilityAttributePrefetch.swift
++++ b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AccessibilityAttributePrefetch.swift
+@@ -20,11 +20,16 @@ struct AXAttributePrefetch {
+         kAXPositionAttribute, kAXSizeAttribute,
+     ]
+ 
+-    /// What flattening row text and summarizing a text container read per node.
++    /// What flattening row text and summarizing a text container read per node. The subrole rides along so the
++    /// password-field check on each value read costs no round trip of its own.
+     static let textWalkAttributes: [String] = [
+-        kAXRoleAttribute, kAXValueAttribute, kAXTitleAttribute, kAXChildrenAttribute,
++        kAXRoleAttribute, kAXValueAttribute, kAXTitleAttribute, kAXChildrenAttribute, kAXSubroleAttribute,
+     ]
+ 
++    /// What reading the focused element's selected text reads: role and subrole for the password-field check, then
++    /// the selection itself, in one round trip.
++    static let selectedTextAttributes: [String] = [kAXRoleAttribute, kAXSubroleAttribute, kAXSelectedTextAttribute]
++
+     /// A row's frame, to test whether it is visible.
+     static let frameAttributes: [String] = [kAXPositionAttribute, kAXSizeAttribute]
+ 
+diff --git a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AccessibilitySnapshot.swift b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AccessibilitySnapshot.swift
+index 2005a5e..e30328d 100644
+--- a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AccessibilitySnapshot.swift
++++ b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AccessibilitySnapshot.swift
+@@ -1738,8 +1738,19 @@ private func attributeValue(of element: AXUIElement, attribute: String) -> CFTyp
+     return value
+ }
+ 
++/// Every snapshot read of a text value goes through here. A password field's value and selected text are dropped
++/// (see `isSecureTextElement`); role and subrole come from the same prefetch when it covers them, so the batched
++/// path pays no extra round trip. Role and subrole are not secret, so the check cannot recurse.
+ private func attributeValue(of element: AXUIElement, attribute: String, prefetch: AXAttributePrefetch?) -> CFTypeRef? {
+-    prefetchedOrLive(prefetch, attribute) { attributeValue(of: element, attribute: attribute) }
++    if isSecretTextAttribute(attribute),
++       isSecureTextElement(
++           role: stringValue(of: element, attribute: kAXRoleAttribute, prefetch: prefetch),
++           subrole: stringValue(of: element, attribute: kAXSubroleAttribute, prefetch: prefetch)
++       )
++    {
++        return nil
++    }
++    return prefetchedOrLive(prefetch, attribute) { attributeValue(of: element, attribute: attribute) }
+ }
+ 
+ private func stringValue(of element: AXUIElement, attribute: String) -> String? {
+@@ -1762,8 +1773,9 @@ private func stringValue(of element: AXUIElement, attribute: String, prefetch: A
+     return nil
+ }
+ 
+-private func copySelectedText(_ element: AXUIElement, textLimit: SnapshotTextLimit = .defaults) -> String? {
+-    guard let value = stringValue(of: element, attribute: kAXSelectedTextAttribute) else {
++func copySelectedText(_ element: AXUIElement, textLimit: SnapshotTextLimit = .defaults) -> String? {
++    let prefetch = AXAttributePrefetch.fetch(element, attributes: AXAttributePrefetch.selectedTextAttributes)
++    guard let value = stringValue(of: element, attribute: kAXSelectedTextAttribute, prefetch: prefetch) else {
+         return nil
+     }
+ 
+diff --git a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift
+index 191fa21..f5c87bc 100644
+--- a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift
++++ b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift
+@@ -47,16 +47,6 @@ struct ActionContext {
+     }
+ }
+ 
+-/// The element `type_text` writes to. A batch reads focus live because an earlier step may have moved it; a single
+-/// action keeps using the focus its snapshot recorded (`liveFocus` is not called).
+-func typingTargetElement(
+-    context: ActionContext,
+-    snapshotFocus: AXUIElement?,
+-    liveFocus: () -> AXUIElement?
+-) -> AXUIElement? {
+-    context.isBatchStep ? liveFocus() : snapshotFocus
+-}
+-
+ /// Geometry for one batch step, taken from the live window and the live element frame and never from the pinned
+ /// snapshot: the pinned values may be stale after an earlier step, and a stale frame would click the wrong place.
+ /// When x/y coordinates are scaled by the screenshot pinned at batch start, that image only describes the window
+@@ -1017,7 +1007,7 @@ public final class ComputerUseService {
+         }
+ 
+         if let elementIndex {
+-            let record = try lookupElement(snapshot: snapshot, index: elementIndex)
++            let record = try lookupActionableElement(snapshot: snapshot, index: elementIndex)
+             if let refusal = windowElementClickRefusal(role: record.role, method: clickMethod, elementIndex: elementIndex) {
+                 throw ComputerUseError.invalidArguments(refusal)
+             }
+@@ -1170,7 +1160,7 @@ public final class ComputerUseService {
+ 
+     func performSecondaryAction(app query: String, elementIndex: String, action: String, context: ActionContext) throws -> ToolCallResult {
+         let snapshot = try actionSnapshot(for: query, context: context, elementIndex: elementIndex)
+-        let record = try lookupElement(snapshot: snapshot, index: elementIndex)
++        let record = try lookupActionableElement(snapshot: snapshot, index: elementIndex)
+ 
+         if snapshot.mode == .fixture {
+             guard action.caseInsensitiveCompare("Raise") == .orderedSame else {
+@@ -1288,12 +1278,9 @@ public final class ComputerUseService {
+             return try finishAction(query: query, context: context)
+         }
+ 
+-        // A batch reads focus live: an earlier step may have moved it since the pinned snapshot was built.
+-        let focusedElement = typingTargetElement(
+-            context: context,
+-            snapshotFocus: snapshot.focusedElement,
+-            liveFocus: { liveFocusedElement(pinned: snapshot) }
+-        )
++        // A single call and a batch step both read the focus live: a key sent since the last state (one that opened a
++        // sheet, for example) may have moved it, and text meant for the sheet would land in the field under it.
++        let focusedElement = liveFocusedElement(pinned: snapshot)
+         let focus = try typeTextFocus(of: focusedElement)
+ 
+         if keyMethod == .skyKey {
+@@ -1318,7 +1305,12 @@ public final class ComputerUseService {
+         let route = try deliverTypedText(
+             focus: focus,
+             appName: snapshot.app.name,
+-            setValue: { try typeTextBySettingFocusedValueIfAvailable(text, focusedElement: focusedElement) },
++            setValue: {
++                guard let focusedElement, let focus else {
++                    return false
++                }
++                return try typeTextUsingAccessibility(text, on: focusedElement, focus: focus, snapshot: snapshot)
++            },
+             postKeys: { try InputSimulation.typeText(text, pid: snapshot.app.pid) }
+         )
+         if route == .setFocusedValue {
+@@ -1774,6 +1766,23 @@ public final class ComputerUseService {
+         return record
+     }
+ 
++    /// `lookupElement` for a press: also refuses a control whose `AXEnabled` is false. It reads `AXEnabled` now, not
++    /// from the snapshot, because an earlier batch step may have enabled the control since the snapshot was taken.
++    /// A failed read counts as unknown and is let through. Fixture records have no element and are returned as-is.
++    private func lookupActionableElement(snapshot: AppSnapshot, index: String) throws -> ElementRecord {
++        let record = try lookupElement(snapshot: snapshot, index: index)
++        guard let element = record.element else {
++            return record
++        }
++
++        var enabled: CFTypeRef?
++        _ = AXUIElementCopyAttributeValue(element, kAXEnabledAttribute as CFString, &enabled)
++        if let refusal = disabledControlRefusal(enabled: enabled as? Bool, role: record.role, elementIndex: index) {
++            throw ComputerUseError.message(refusal)
++        }
++        return record
++    }
++
+     func matchingAction(requested: String, record: ElementRecord) -> String? {
+         if let exact = record.rawActions.first(where: { $0.caseInsensitiveCompare(requested) == .orderedSame }) {
+             return exact
+@@ -1862,15 +1871,11 @@ public final class ComputerUseService {
+             [target.item] as CFArray
+         )
+ 
+-        switch result {
+-        case .success:
+-            Thread.sleep(forTimeInterval: 0.15)
+-            return true
+-        case .failure, .attributeUnsupported, .actionUnsupported, .cannotComplete, .noValue, .invalidUIElement, .illegalArgument:
++        guard try clickAttributeWasSet(result, attribute: kAXSelectedChildrenAttribute) else {
+             return false
+-        default:
+-            throw ComputerUseError.message("AXUIElementSetAttributeValue(\(kAXSelectedChildrenAttribute)) failed with \(result.rawValue)")
+         }
++        Thread.sleep(forTimeInterval: 0.15)
++        return true
+     }
+ 
+     private func selectableListItem(containing element: AXUIElement) -> (list: AXUIElement, item: AXUIElement)? {
+@@ -1969,24 +1974,9 @@ public final class ComputerUseService {
+             return false
+         }
+ 
+-        let attempts = max(repeatCount, 1)
+-        for index in 0..<attempts {
+-            let result = AXUIElementPerformAction(element, action as CFString)
+-            switch result {
+-            case .success:
+-                if index < attempts - 1 {
+-                    Thread.sleep(forTimeInterval: 0.05)
+-                }
+-            case .attributeUnsupported where action.caseInsensitiveCompare("AXOpen") == .orderedSame:
+-                return true
+-            case .failure, .actionUnsupported, .attributeUnsupported, .cannotComplete, .noValue, .invalidUIElement, .illegalArgument:
+-                return false
+-            default:
+-                throw ComputerUseError.message("AXUIElementPerformAction(\(action)) failed with \(result.rawValue)")
+-            }
+-        }
+-
+-        return true
++        return try performClickActionSequence(action: action, repeatCount: repeatCount, send: {
++            AXUIElementPerformAction(element, action as CFString)
++        })
+     }
+ 
+     private func isSettable(element: AXUIElement, attribute: String) -> Bool {
+@@ -2275,25 +2265,61 @@ public final class ComputerUseService {
+         }
+     }
+ 
+-    private func typeTextBySettingFocusedValueIfAvailable(_ text: String, focusedElement: AXUIElement?) throws -> Bool {
+-        guard let element = focusedElement else {
+-            return false
++    /// The focused element's selection, in UTF-16 units. Nil when it cannot be read as a range.
++    private func selectedRange(of element: AXUIElement) -> CFRange? {
++        var raw: CFTypeRef?
++        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &raw) == .success,
++              let raw,
++              CFGetTypeID(raw) == AXValueGetTypeID()
++        else {
++            return nil
+         }
+-
+-        guard try isSettableForSetValue(element: element, attribute: kAXValueAttribute) else {
+-            return false
++        let value = raw as! AXValue
++        var range = CFRange()
++        guard AXValueGetType(value) == .cfRange, AXValueGetValue(value, .cfRange, &range) else {
++            return nil
+         }
++        return range
++    }
+ 
+-        let baseValue = editableBaseValue(for: element)
+-        let result = AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, (baseValue + text) as CFString)
+-        switch result {
+-        case .success:
+-            return true
+-        case .failure, .attributeUnsupported, .actionUnsupported, .cannotComplete, .noValue, .invalidUIElement, .illegalArgument:
+-            return false
+-        default:
+-            throw ComputerUseError.message("AXUIElementSetAttributeValue failed with \(result.rawValue)")
+-        }
++    /// Writes typed text into the focused element through accessibility (see `writeTypedTextThroughAccessibility`).
++    /// False only when nothing was written, so the caller may still post keys; throws once a write was attempted.
++    private func typeTextUsingAccessibility(
++        _ text: String,
++        on element: AXUIElement,
++        focus: TypeTextFocus,
++        snapshot: AppSnapshot
++    ) throws -> Bool {
++        let bindings = TypedTextWriteBindings(
++            isSelectedTextSettable: { self.isSettable(element: element, attribute: kAXSelectedTextAttribute) },
++            isValueSettable: { self.isSettable(element: element, attribute: kAXValueAttribute) },
++            isSelectionSettable: { self.isSettable(element: element, attribute: kAXSelectedTextRangeAttribute) },
++            readValue: { self.stringValue(of: element, attribute: kAXValueAttribute) },
++            readSelection: { self.selectedRange(of: element) },
++            spliceBase: { original in
++                // Keep the placeholder handling, but never splice a range into descendant text that differs from the
++                // value the range was read against.
++                let editable = self.editableBaseValue(for: element)
++                return editable.isEmpty && !self.normalizeEditablePlaceholderText(original).isEmpty ? editable : original
++            },
++            isStillFocused: { self.liveFocusedElement(pinned: snapshot).map { CFEqual($0, element) } ?? false },
++            writeSelectedText: { AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, $0 as CFString) },
++            writeValue: { AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, $0 as CFString) },
++            writeSelection: { range in
++                var range = range
++                guard let value = AXValueCreate(.cfRange, &range) else {
++                    return .illegalArgument
++                }
++                return AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, value)
++            },
++            log: { line in
++                guard inputFallbackDebugEnabled(environment: ProcessInfo.processInfo.environment) else {
++                    return
++                }
++                fputs("[open-computer-use] \(line)\n", stderr)
++            }
++        )
++        return try writeTypedTextThroughAccessibility(text, isSecure: focus.isSecure, bindings: bindings)
+     }
+ 
+     private func typeTextFocus(of focusedElement: AXUIElement?) throws -> TypeTextFocus? {
+@@ -2310,7 +2336,8 @@ public final class ComputerUseService {
+             role: role,
+             subrole: subrole,
+             roleDescription: roleDescription,
+-            isValueSettable: try isSettableForSetValue(element: element, attribute: kAXValueAttribute)
++            isValueSettable: try isSettableForSetValue(element: element, attribute: kAXValueAttribute),
++            isSelectedTextSettable: isSettable(element: element, attribute: kAXSelectedTextAttribute)
+         )
+     }
+ 
+diff --git a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/InputSimulation.swift b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/InputSimulation.swift
+index 841b333..eebb7c8 100644
+--- a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/InputSimulation.swift
++++ b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/InputSimulation.swift
+@@ -194,19 +194,24 @@ enum InputSimulation {
+             throw ComputerUseError.message("Failed to create targeted event source.")
+         }
+ 
++        let release = try preparedMouseRelease(source: source, point: start)
+         try postMouseEventToPid(type: .mouseMoved, source: source, point: start, button: .left, clickState: 1, pid: pid)
+         try postMouseEventToPid(type: .leftMouseDown, source: source, point: start, button: .left, clickState: 1, pid: pid)
+ 
+-        for step in 1...10 {
+-            let progress = CGFloat(step) / 10
+-            let point = CGPoint(
+-                x: start.x + ((end.x - start.x) * progress),
+-                y: start.y + ((end.y - start.y) * progress)
+-            )
+-            try postMouseEventToPid(type: .leftMouseDragged, source: source, point: point, button: .left, clickState: 1, pid: pid)
+-        }
++        try withMouseReleaseOnFailure(release: { postPreparedRelease(release, pid: pid) }) {
++            let points = (1...10).map { step -> CGPoint in
++                let progress = CGFloat(step) / 10
++                return CGPoint(
++                    x: start.x + ((end.x - start.x) * progress),
++                    y: start.y + ((end.y - start.y) * progress)
++                )
++            }
++            try postDragSteps(points, post: { point in
++                try postMouseEventToPid(type: .leftMouseDragged, source: source, point: point, button: .left, clickState: 1, pid: pid)
++            }, delivered: { release.location = $0 })
+ 
+-        try postMouseEventToPid(type: .leftMouseUp, source: source, point: end, button: .left, clickState: 1, pid: pid)
++            try postMouseEventToPid(type: .leftMouseUp, source: source, point: end, button: .left, clickState: 1, pid: pid)
++        }
+     }
+ 
+     static func dragGlobally(from start: CGPoint, to end: CGPoint) throws {
+@@ -214,25 +219,76 @@ enum InputSimulation {
+         // no timestamp override. This is what lets macOS recognize the synthetic
+         // sequence as a real window-server drag on current releases.
+         let gesture = dragGestureEventNumber()
++        let release = try preparedMouseRelease(source: nil, point: start, eventNumber: gesture)
+         try postMouseEvent(type: .mouseMoved, source: nil, point: start, button: .left, clickState: 1)
+         try postMouseEvent(type: .leftMouseDown, source: nil, point: start, button: .left, clickState: 1, eventNumber: gesture)
+-        // Clear the OS drag threshold before motion, or the gesture reads as a click.
+-        Thread.sleep(forTimeInterval: 0.05)
+ 
+-        var previous = start
+-        let steps = dragStepCount(from: start, to: end)
+-        for step in 1...steps {
+-            let progress = CGFloat(step) / CGFloat(steps)
+-            let point = CGPoint(
+-                x: start.x + ((end.x - start.x) * progress),
+-                y: start.y + ((end.y - start.y) * progress)
+-            )
+-            let delta = CGSize(width: point.x - previous.x, height: point.y - previous.y)
+-            try postMouseEvent(type: .leftMouseDragged, source: nil, point: point, button: .left, clickState: 1, delta: delta, eventNumber: gesture)
+-            previous = point
++        try withMouseReleaseOnFailure(release: { postPreparedRelease(release) }) {
++            // Clear the OS drag threshold before motion, or the gesture reads as a click.
++            Thread.sleep(forTimeInterval: 0.05)
++
++            var previous = start
++            let steps = dragStepCount(from: start, to: end)
++            let points = (1...steps).map { step -> CGPoint in
++                let progress = CGFloat(step) / CGFloat(steps)
++                return CGPoint(
++                    x: start.x + ((end.x - start.x) * progress),
++                    y: start.y + ((end.y - start.y) * progress)
++                )
++            }
++            try postDragSteps(points, post: { point in
++                let delta = CGSize(width: point.x - previous.x, height: point.y - previous.y)
++                try postMouseEvent(type: .leftMouseDragged, source: nil, point: point, button: .left, clickState: 1, delta: delta, eventNumber: gesture)
++                previous = point
++            }, delivered: { release.location = $0 })
++
++            try postMouseEvent(type: .leftMouseUp, source: nil, point: end, button: .left, clickState: 1, eventNumber: gesture)
+         }
++    }
++
++    /// Runs `body` after the mouse button went down and posts `release` only when `body` throws, so a drag that
++    /// fails partway never leaves the button held. On success `body` posted its own release and nothing extra goes
++    /// out. The press itself stays outside: a press that failed owns no release.
++    static func withMouseReleaseOnFailure(release: () -> Void, body: () throws -> Void) rethrows {
++        var finished = false
++        defer {
++            if !finished {
++                release()
++            }
++        }
++        try body()
++        finished = true
++    }
+ 
+-        try postMouseEvent(type: .leftMouseUp, source: nil, point: end, button: .left, clickState: 1, eventNumber: gesture)
++    /// Posts each drag step in order and reports each point the target received, so a release after a failed step
++    /// lands where the pointer last was, not at a point that never went out.
++    static func postDragSteps(_ points: [CGPoint], post: (CGPoint) throws -> Void, delivered: (CGPoint) -> Void) rethrows {
++        for point in points {
++            try post(point)
++            delivered(point)
++        }
++    }
++
++    /// The left-button release a drag posts if it fails, created before the press so that posting it later cannot
++    /// fail. It carries the same click state and gesture number as the drag's own events.
++    private static func preparedMouseRelease(source: CGEventSource?, point: CGPoint, eventNumber: Int64? = nil) throws -> CGEvent {
++        guard let event = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left) else {
++            throw ComputerUseError.message("Failed to prepare mouse release before pressing.")
++        }
++        event.setIntegerValueField(.mouseEventClickState, value: 1)
++        applyDragMotionFields(to: event, delta: nil, eventNumber: eventNumber)
++        return event
++    }
++
++    private static func postPreparedRelease(_ event: CGEvent, pid: pid_t? = nil) {
++        // The event was created before the press; delivery must carry the current time.
++        event.timestamp = DispatchTime.now().uptimeNanoseconds
++        if let pid {
++            event.postToPid(pid)
++        } else {
++            event.post(tap: .cghidEventTap)
++        }
++        Thread.sleep(forTimeInterval: 0.03)
+     }
+ 
+     static func typeText(_ text: String, pid: pid_t) throws {
+@@ -324,6 +380,7 @@ enum InputSimulation {
+ 
+         event.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
+         applyDragMotionFields(to: event, delta: delta, eventNumber: eventNumber)
++        // Nothing that can throw may follow the post, or a failed drag would release the button twice.
+         event.post(tap: .cghidEventTap)
+         Thread.sleep(forTimeInterval: 0.03)
+     }
+@@ -377,6 +434,7 @@ enum InputSimulation {
+         }
+ 
+         event.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
++        // Nothing that can throw may follow the post, or a failed drag would release the button twice.
+         event.postToPid(pid)
+         Thread.sleep(forTimeInterval: 0.03)
+     }
+diff --git a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/TypeTextDelivery.swift b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/TypeTextDelivery.swift
+index 4260627..71daadc 100644
+--- a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/TypeTextDelivery.swift
++++ b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/TypeTextDelivery.swift
+@@ -2,18 +2,31 @@ import Foundation
+ 
+ /// What type_text knows about the element that holds the target app's keyboard focus.
+ struct TypeTextFocus: Equatable {
+-    /// AXValue can be written directly, so text is appended without any keystrokes.
++    /// AXValue can be written directly, so text is inserted at the selection without any keystrokes.
+     let isValueSettable: Bool
+     /// The element is a text-entry control that accepts pid-posted key events.
+     let acceptsKeyboardText: Bool
++    /// AXSelectedText can be written, so text replaces the selection even where the whole value cannot be replaced
++    /// (some rich-text controls).
++    var isSelectedTextSettable: Bool = false
++    /// A password field. Its value reads back as "" through AppKit, so it only ever receives posted keys.
++    var isSecure: Bool = false
+ }
+ 
+ /// Pure. Builds the focus description from the focused element's attributes. Whether it accepts keyboard text comes
+ /// from its text-entry role, subrole or role description only, never from whether its value is settable.
+-func makeTypeTextFocus(role: String?, subrole: String?, roleDescription: String?, isValueSettable: Bool) -> TypeTextFocus {
++func makeTypeTextFocus(
++    role: String?,
++    subrole: String?,
++    roleDescription: String?,
++    isValueSettable: Bool,
++    isSelectedTextSettable: Bool = false
++) -> TypeTextFocus {
+     TypeTextFocus(
+         isValueSettable: isValueSettable,
+-        acceptsKeyboardText: canUseKeyboardTextFallback(role: role, subrole: subrole, roleDescription: roleDescription)
++        acceptsKeyboardText: canUseKeyboardTextFallback(role: role, subrole: subrole, roleDescription: roleDescription),
++        isSelectedTextSettable: isSelectedTextSettable,
++        isSecure: isSecureTextElement(role: role, subrole: subrole)
+     )
+ }
+ 
+@@ -24,17 +37,21 @@ enum TypeTextRoute: Equatable {
+     case refuse
+ }
+ 
+-/// Pure. Chooses the delivery for the focus the snapshot (or a batch step's live read) found.
++/// Pure. Chooses the delivery for the focus that type_text read live just before delivering.
+ ///
+-/// Only a text-entry focus receives anything. Its value is written through accessibility when settable; otherwise key
+-/// events are posted to the app's process, which does not activate it. Any other focus is refused before any write or
+-/// keystroke, even when its value is settable (a slider, a list): keys could land in whatever the app's first responder
+-/// happens to be, such as a message list.
++/// Only a text-entry focus receives anything. Its text is written through accessibility when its value or its
++/// selected text is settable; otherwise key events are posted to the app's process, which does not activate it. A
++/// password field always gets keys. Any other focus is refused before any write or keystroke, even when its value is
++/// settable (a slider, a list): keys could land in whatever the app's first responder happens to be, such as a
++/// message list.
+ func typeTextRoute(focus: TypeTextFocus?) -> TypeTextRoute {
+     guard let focus, focus.acceptsKeyboardText else {
+         return .refuse
+     }
+-    return focus.isValueSettable ? .setFocusedValue : .postKeysToProcess
++    if focus.isSecure {
++        return .postKeysToProcess
++    }
++    return focus.isValueSettable || focus.isSelectedTextSettable ? .setFocusedValue : .postKeysToProcess
+ }
+ 
+ func typeTextNeedsTextFocusMessage(appName: String) -> String {
+@@ -44,8 +61,10 @@ func typeTextNeedsTextFocusMessage(appName: String) -> String {
+         + "field directly, use set_value on it."
+ }
+ 
+-/// Runs the chosen route. `setValue` returns false when the accessibility write is refused, in which case the text
+-/// control still receives the text as posted keys; a non-text focus fails closed with `typeTextNeedsTextFocusMessage`.
++/// Runs the chosen route. `setValue` returns false only when no accessibility write was attempted; the text control
++/// then receives the text as posted keys. Once a write was attempted, `setValue` throws on any failure and nothing is
++/// sent again, so a half-applied write is never typed twice. A non-text focus fails closed with
++/// `typeTextNeedsTextFocusMessage`.
+ func deliverTypedText(
+     focus: TypeTextFocus?,
+     appName: String,
+@@ -57,7 +76,7 @@ func deliverTypedText(
+         if try setValue() {
+             return .setFocusedValue
+         }
+-        // The route already required a text-entry focus, so the refused write falls back to keys on that control.
++        // Nothing was written, and the route already required a text-entry focus, so keys go to that control.
+         try postKeys()
+         return .postKeysToProcess
+     case .postKeysToProcess:
+diff --git a/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/BatchActionRunnerTests.swift b/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/BatchActionRunnerTests.swift
+index 5bc1043..a5f8ee8 100644
+--- a/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/BatchActionRunnerTests.swift
++++ b/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/BatchActionRunnerTests.swift
+@@ -424,50 +424,6 @@ final class BatchActionRunnerTests: XCTestCase {
+         )
+     }
+ 
+-    // MARK: - Live focus (a batch must never use the pinned focus)
+-
+-    func testBatchStepReadsFocusLiveAndIgnoresPinnedFocus() throws {
+-        let pinnedFocus = AXUIElementCreateApplication(4_242)
+-        let liveFocus = AXUIElementCreateApplication(4_243)
+-        var liveReads = 0
+-        let context = ActionContext.batchStep(pinned: makePinnedSnapshot(focusedElement: pinnedFocus))
+-
+-        let target = typingTargetElement(
+-            context: context,
+-            snapshotFocus: pinnedFocus,
+-            liveFocus: {
+-                liveReads += 1
+-                return liveFocus
+-            }
+-        )
+-
+-        XCTAssertTrue(CFEqual(try XCTUnwrap(target), liveFocus))
+-        XCTAssertFalse(CFEqual(try XCTUnwrap(target), pinnedFocus))
+-        XCTAssertEqual(liveReads, 1)
+-        XCTAssertTrue(context.isBatchStep)
+-    }
+-
+-    func testSingleActionKeepsSnapshotFocusAndNeverReadsLiveFocus() throws {
+-        let snapshotFocus = AXUIElementCreateApplication(4_242)
+-        var liveReads = 0
+-        let context = ActionContext.single(includeScreenshot: false)
+-
+-        let target = typingTargetElement(
+-            context: context,
+-            snapshotFocus: snapshotFocus,
+-            liveFocus: {
+-                liveReads += 1
+-                return AXUIElementCreateApplication(4_243)
+-            }
+-        )
+-
+-        XCTAssertTrue(CFEqual(try XCTUnwrap(target), snapshotFocus))
+-        XCTAssertEqual(liveReads, 0)
+-        XCTAssertFalse(context.isBatchStep)
+-        XCTAssertNil(context.pinnedSnapshot)
+-        XCTAssertFalse(context.includeScreenshot)
+-    }
+-
+     // MARK: - Settle schedule
+ 
+     /// A service on a pinned fixture snapshot whose waits are recorded instead of slept.
+diff --git a/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypeTextDeliveryTests.swift b/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypeTextDeliveryTests.swift
+index 448238e..8a7a704 100644
+--- a/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypeTextDeliveryTests.swift
++++ b/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypeTextDeliveryTests.swift
+@@ -57,6 +57,7 @@ final class TypeTextDeliveryTests: XCTestCase {
+         XCTAssertEqual(recorder.postKeysCalls, 0)
+     }
+ 
++    /// `setValueSucceeds: false` means the accessibility path attempted no write, so the keys are the only delivery.
+     func testRefusedValueWriteOnTextControlFallsBackToProcessKeys() throws {
+         let recorder = Recorder()
+         XCTAssertEqual(try deliver(settableField, setValueSucceeds: false, recorder: recorder), .postKeysToProcess)
+@@ -97,7 +98,8 @@ final class TypeTextDeliveryTests: XCTestCase {
+         }
+     }
+ 
+-    func testSettableTextFieldWritesValueThenFallsBackToKeys() throws {
++    /// `setValueSucceeds: false` means the accessibility path attempted no write, so the keys are the only delivery.
++    func testSettableTextFieldFallsBackToKeysOnlyWhenNoWriteWasAttempted() throws {
+         let focus = makeTypeTextFocus(
+             role: "AXTextField",
+             subrole: "AXSearchField",
+@@ -154,6 +156,68 @@ final class TypeTextDeliveryTests: XCTestCase {
+         XCTAssertEqual(recorder.postKeysCalls, 0)
+     }
+ 
++    // MARK: - Secure fields and the no-resend rule
++
++    /// A password field reads back "" through AppKit, so an accessibility write would replace the whole secret.
++    /// It always gets keys posted to the process, even when its value is settable.
++    func testSecureFieldBySubrolePostsKeysAndNeverWritesTheValue() throws {
++        let focus = makeTypeTextFocus(
++            role: "AXTextField",
++            subrole: "AXSecureTextField",
++            roleDescription: "secure text field",
++            isValueSettable: true
++        )
++        XCTAssertEqual(typeTextRoute(focus: focus), .postKeysToProcess)
++        let recorder = Recorder()
++        XCTAssertEqual(try deliver(focus, recorder: recorder), .postKeysToProcess)
++        XCTAssertEqual(recorder.setValueCalls, 0)
++        XCTAssertEqual(recorder.postKeysCalls, 1)
++    }
++
++    func testSecureFieldByRolePostsKeysAndNeverWritesTheValue() throws {
++        let focus = makeTypeTextFocus(
++            role: "AXSecureTextField",
++            subrole: nil,
++            roleDescription: "secure text field",
++            isValueSettable: true
++        )
++        XCTAssertEqual(typeTextRoute(focus: focus), .postKeysToProcess)
++        let recorder = Recorder()
++        XCTAssertEqual(try deliver(focus, recorder: recorder), .postKeysToProcess)
++        XCTAssertEqual(recorder.setValueCalls, 0)
++        XCTAssertEqual(recorder.postKeysCalls, 1)
++    }
++
++    /// A rich-text area whose whole value cannot be replaced may still accept text at its selection.
++    func testSettableSelectedTextAloneRoutesToTheAccessibilityWrite() {
++        let focus = makeTypeTextFocus(
++            role: "AXTextArea",
++            subrole: nil,
++            roleDescription: "text area",
++            isValueSettable: false,
++            isSelectedTextSettable: true
++        )
++        XCTAssertEqual(typeTextRoute(focus: focus), .setFocusedValue)
++    }
++
++    /// Once an accessibility write was attempted, its failure is final: the text is never sent again as keys,
++    /// because a half-applied write would then be typed twice.
++    func testAttemptedWriteThatThrowsIsNeverResentAsKeys() {
++        struct WriteFailed: Error {}
++        var postKeysCalls = 0
++        XCTAssertThrowsError(
++            try deliverTypedText(
++                focus: settableField,
++                appName: "Mail",
++                setValue: { throw WriteFailed() },
++                postKeys: { postKeysCalls += 1 }
++            )
++        ) { error in
++            XCTAssertTrue(error is WriteFailed)
++        }
++        XCTAssertEqual(postKeysCalls, 0)
++    }
++
+     func testPostKeysErrorPropagates() {
+         struct PostFailed: Error {}
+         XCTAssertThrowsError(
+=== NEW FILE docs/histories/2026-12/20261207-2033-click-chain-safety.md
+     1	## [2026-12-07 20:33] | Task: Make the click chain stop on an uncertain outcome, refuse disabled controls, release the mouse on a failed drag
+     2	
+     3	### 🤖 Execution Context
+     4	* **Agent ID**: `fullstack-developer`
+     5	* **Base Model**: `Claude Opus 5.5`
+     6	* **Runtime**: `local macOS repository workspace`
+     7	
+     8	### 📥 User Query
+     9	> Re-implement upstream PRs #181, #182 and #173 (click chain safety) against the fork, without the upstream-only session and Locked Use code.
+    10	
+    11	### 🛠 Changes Overview
+    12	**Scope:** `OpenComputerUseKit` (`ClickOutcomeGrading` (new), `ComputerUseService`, `InputSimulation`) and its tests.
+    13	
+    14	**Key Actions:**
+    15	- **Click stop rule**: every AX answer of the click chain now goes through one grading. For an action (`AXPress`, `AXConfirm`, `AXOpen`, `AXShowMenu`), only `actionUnsupported`, `illegalArgument`, `notImplemented` and `invalidUIElement` prove the app ran nothing, so the chain may try its next way. `failure`, `cannotComplete`, `attributeUnsupported` and `noValue` mean the app may have acted: the click throws "... It may have run, so no other click method was tried. Call get_app_state ..." and no later rung runs. `attributeUnsupported` on `AXOpen` still counts as opened. Any other code keeps the old raw error text. For the `AXSelectedChildren` write of the list-row path, `failure` and `cannotComplete` stop; the six "not applied" codes (`attributeUnsupported`, `actionUnsupported`, `illegalArgument`, `noValue`, `notImplemented`, `invalidUIElement`) let the chain go on.
+    16	- **Multi-click**: when press 2 or 3 of a `click_count > 1` is refused after an earlier press went out, the click throws ("AXPress 2 of 3 was refused after 1 went out ...") instead of restarting through another method.
+    17	- **Behavior change**: `attributeUnsupported` on `AXPress` and `failure` on an Electron `AXPress` used to fall through to the next rung (descendants, hit-test candidates, the pid-posted mouse click). They now stop with the error. A slow button that answers `cannotComplete` while its handler runs is pressed once, not up to three times.
+    18	- **Disabled refusal**: an element-index `click` (any `click_method`, including `sky_click`) and `perform_secondary_action` read `AXEnabled` live before any input or cursor move. `false` refuses with "element N is disabled, so nothing was sent. ...". Menu items and menu-bar items are exempt (a closed menu reports stale state), an unreadable value is let through, and an unknown role is not exempt. Fixture clicks, `scroll`, `set_value` and the `sky_key` menu walk are unchanged.
+    19	- **Drag release**: `dragTargeted` and `dragGlobally` create the left-button release before pressing. If any step after the press throws, the prepared release is posted once at the last point the target received, so the button is never left held. On success the event sequence is the same as before and the prepared release is not posted.
+    20	
+    21	### 🧠 Design Intent (Why)
+    22	A click must never act twice. The old chain treated every non-success answer as "try another way", but an app busy past the accessibility messaging timeout answers `cannotComplete` while its handler is still running, so one click could press a button up to three times. Only answers that prove nothing ran may fall through now.
+    23	
+    24	This differs on purpose from the `sky_key` menu press (`skyMenuPressNote`), which reports a timed-out menu press as success with a note. A click with an unknown outcome is an error instead, because a `perform_actions` batch must halt there rather than go on to a later externally visible step such as Send. The wording reuses the note's "may have run" and "Call get_app_state" advice.
+    25	
+    26	AppKit answers `AXPress` on a disabled button with success and runs nothing, so without the live `AXEnabled` read the click reads as delivered. The read is live, not from the snapshot, because an earlier batch step may have enabled the control.
+    27	
+    28	Known risks, to be checked by hand before merge: Electron and table clicks lose the later rungs for the codes that now stop, and AppKit may report `AXEnabled = false` on dimmed labels or rows, which would now be refused.
+    29	
+    30	Upstream credit: upstream #181, #182, #173.
+    31	
+    32	### 📁 Files Modified
+    33	- `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ClickOutcomeGrading.swift`
+    34	- `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift`
+    35	- `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/InputSimulation.swift`
+    36	- `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/ClickOutcomeGradingTests.swift`
+    37	- `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/DisabledControlRefusalTests.swift`
+    38	- `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/MouseReleaseOnFailureTests.swift`
+    39	- `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/ActionSafetyWiringTests.swift`
+    40	- `docs/ARCHITECTURE.md`
+=== NEW FILE docs/histories/2026-12/20261207-2105-type-text-write-path.md
+     1	## [2026-12-07 21:05] | Task: Stop type_text from wiping passwords and resending text, insert at the caret, keep secure values out of snapshots
+     2	
+     3	### 🤖 Execution Context
+     4	* **Agent ID**: `fullstack-developer`
+     5	* **Base Model**: `Claude Opus 5.5`
+     6	* **Runtime**: `local macOS repository workspace`
+     7	
+     8	### 📥 User Query
+     9	> Re-implement upstream PRs #164 and #130 (the type_text write path and secure-field redaction) against the fork, without the upstream-only session, Locked Use and read-cache code.
+    10	
+    11	### 🛠 Changes Overview
+    12	**Scope:** `OpenComputerUseKit` (`SecureTextField` (new), `TypedTextReplacement` (new), `TypeTextDelivery`, `AccessibilitySnapshot`, `AccessibilityAttributePrefetch`, `ComputerUseService`) and its tests.
+    13	
+    14	**Key Actions:**
+    15	- **Password wipe fixed**: a focused password field (role `AXSecureTextField` or subrole `AXSecureTextField`) always gets keys posted to the app's process. AppKit answers `""` for its value, and the old write of "current value + text" replaced the whole password with the typed text.
+    16	- **Snapshot redaction**: the snapshot accessor that every `AXValue` / `AXSelectedText` read goes through returns nothing for a secure element, classified by role or subrole. The batched per-node read still carries `AXValue`; the accessor drops it after the check, and role and subrole ride in the same batch (the text-walk batch gained `AXSubrole`; the focused selection is now read in one batch of role, subrole and selected text), so the batched path makes no extra round trip. When the batch call fails, the check costs two extra single reads (role and subrole) per value read. The renderer reads `AXValue` more than once per node, so a rendered node pays 4 extra single reads, and a settable node without a value pays 6 (`SecureSnapshotRedactionTests.testFallbackRenderReadCostPerNodeIsPinned` pins the counts). On a slow app each of these reads can wait out the accessibility messaging timeout.
+    17	- **Insert, not append**: when `AXSelectedText` is settable, the text is written there, which replaces the selection and keeps the caret and rich text. Otherwise the text is spliced into `AXValue` at the selection (UTF-16 ranges, never splitting a surrogate pair), the value is read back, and the caret is moved to the end of the inserted text and read back.
+    18	- **No resend**: the accessibility path returns "not written" only when it attempted no write; then the text goes as keys. Once a write was attempted, any refusal (including `failure` and `cannotComplete`), a value that changed before or after the write, a focus change, or a caret that cannot be restored throws an error ending in "Read the current text before retrying." or "Read the app state and try again.", and nothing is typed a second time.
+    19	- **Live focus for single calls**: a single `type_text` call now reads the focus live (`liveFocusedElement(pinned:)`), as a batch step already did, because a key sent since the last state (one that opened a sheet, for example) may have moved it. This reverses the earlier rule that a single call keeps the focus its snapshot recorded. On a background app, the live read can cost about 12 to 20 accessibility calls in the worst case (the app-level read plus one `AXFocused` probe per text-entry element). The write sequence re-checks the focus with the same live read before each write (once on the selected-text path, twice on the value path), so a background-app call on the value path can make up to three such probes. It also changes the focus that the `sky_key` text gate checks, which is intended.
+    20	- **Dropped append**: when the selection range is unavailable or not settable, the old "editable base value + text" `AXValue` write is gone. The text goes as pid-posted keys instead.
+    21	
+    22	### 🧠 Design Intent (Why)
+    23	A failed or timed-out accessibility write may already have changed the control, so falling back to keys after it could type the text twice. The write therefore checks everything that can fail without writing first, and after the first write it only throws.
+    24	
+    25	Upstream credit: upstream #164 and #130. The fork keeps its own live-focus fallback (an `AXFocused` probe, because a background app has no app-level focus) instead of upstream's app-level focus read, which is nil for background apps.
+    26	
+    27	Known limits:
+    28	- When neither role nor subrole can be read, a field is not treated as secure (fail open).
+    29	- A custom secure field that exposes its text in a descendant static text still shows that text.
+    30	- An `AXSelectedText` write that the app accepts but ignores is reported as success (no read-back, as upstream).
+    31	- Pid-posted keys may not reach a secure field in a background app.
+    32	- Electron rich-text inputs (Lark/Feishu) lose the append path; whether `type_text` lands there is a manual merge gate.
+    33	- After `click` on a background text field, the click's `AXFocused` write may make AppKit select the whole value. `type_text` then replaces that selection, so a field holding `hello` can end up holding only the typed text, where the old append left `helloX`. Unverified until the manual smoke result below is recorded.
+    34	
+    35	Manual smoke results (fixture `plans/261207-port-batch-1-click-text-safety/smoke/TextInputFixture.swift`): not run yet. Record here whether a `click` on a field holding `hello` followed by `type_text X` leaves `X` (AppKit selected all on focus) or `helloX`, for the default click and for `click_method: accessibility`.
+    36	
+    37	### 📁 Files Modified
+    38	- `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/SecureTextField.swift`
+    39	- `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/TypedTextReplacement.swift`
+    40	- `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/TypeTextDelivery.swift`
+    41	- `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AccessibilitySnapshot.swift`
+    42	- `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/AccessibilityAttributePrefetch.swift`
+    43	- `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift`
+    44	- `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/SecureTextFieldTests.swift`
+    45	- `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/SecureSnapshotRedactionTests.swift`
+    46	- `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextReplacementTests.swift`
+    47	- `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift`
+    48	- `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypeTextDeliveryTests.swift`
+    49	- `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/ActionSafetyWiringTests.swift`
+    50	- `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/BatchActionRunnerTests.swift`
+    51	- `docs/ARCHITECTURE.md`
+=== NEW FILE packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ClickOutcomeGrading.swift
+     1	import ApplicationServices
+     2	import Foundation
+     3	
+     4	// Pure grading of the answers the click chain gets from accessibility. Nothing here calls accessibility; the callers
+     5	// pass in the AXError they received. The chain may try its next way only when an answer proves the app ran nothing.
+     6	
+     7	/// Whether a click-chain AX action ran: true when it did, false when the answer proves the app ran nothing, so the
+     8	/// chain may try its next way. Any other answer can come after the app acted: an app busy past the AX messaging
+     9	/// timeout answers cannotComplete while the action runs, and AppKit answers AXConfirm on a table cell with
+    10	/// attributeUnsupported after it started editing. Those throw, so one click never lands a second time through
+    11	/// another way.
+    12	func clickActionRan(_ result: AXError, action: String) throws -> Bool {
+    13	    switch result {
+    14	    case .success:
+    15	        return true
+    16	    case .attributeUnsupported where action.caseInsensitiveCompare("AXOpen") == .orderedSame:
+    17	        // Legacy apps answer AXOpen with attributeUnsupported after opening the item.
+    18	        return true
+    19	    case .actionUnsupported, .illegalArgument, .notImplemented, .invalidUIElement:
+    20	        return false
+    21	    case .failure, .cannotComplete, .attributeUnsupported, .noValue:
+    22	        throw ComputerUseError.message(clickMayHaveActedMessage(what: action, result: result))
+    23	    default:
+    24	        throw ComputerUseError.message("AXUIElementPerformAction(\(action)) failed with \(result.rawValue)")
+    25	    }
+    26	}
+    27	
+    28	/// The same grading for an attribute the click chain writes: a write the attribute refused never applied, so the
+    29	/// chain may go on. A generic failure or a timeout may have applied it, so the chain stops.
+    30	func clickAttributeWasSet(_ result: AXError, attribute: String) throws -> Bool {
+    31	    switch result {
+    32	    case .success:
+    33	        return true
+    34	    case .attributeUnsupported, .actionUnsupported, .illegalArgument, .noValue, .notImplemented, .invalidUIElement:
+    35	        return false
+    36	    case .failure, .cannotComplete:
+    37	        throw ComputerUseError.message(clickMayHaveActedMessage(what: "setting \(attribute)", result: result))
+    38	    default:
+    39	        throw ComputerUseError.message("AXUIElementSetAttributeValue(\(attribute)) failed with \(result.rawValue)")
+    40	    }
+    41	}
+    42	
+    43	/// The error for a click whose outcome is unknown. Unlike the sky_key menu note, which reports success with a note,
+    44	/// this is an error: a batch must stop here rather than run a later step (such as Send) on an unknown state.
+    45	func clickMayHaveActedMessage(what: String, result: AXError) -> String {
+    46	    let answer = result == .cannotComplete
+    47	        ? "the app did not answer in time (AXError \(result.rawValue))"
+    48	        : "the app answered AXError \(result.rawValue)"
+    49	    return "click: \(what) went out and \(answer). It may have run, so no other click method was tried. "
+    50	        + "Call get_app_state and check the app's state before clicking again; a repeat could act twice."
+    51	}
+    52	
+    53	/// Sends `action` up to `repeatCount` times and grades each answer through `clickActionRan`. Returns false only when
+    54	/// the first send proves the app ran nothing, so the caller may try another way. A refusal after at least one
+    55	/// delivered press throws: a partly delivered multi-click must never restart through another click method.
+    56	func performClickActionSequence(
+    57	    action: String,
+    58	    repeatCount: Int,
+    59	    send: () throws -> AXError,
+    60	    pause: () -> Void = { Thread.sleep(forTimeInterval: 0.05) }
+    61	) throws -> Bool {
+    62	    let attempts = max(repeatCount, 1)
+    63	    for index in 0..<attempts {
+    64	        let result = try send()
+    65	        guard try clickActionRan(result, action: action) else {
+    66	            guard index == 0 else {
+    67	                throw ComputerUseError.message(
+    68	                    "click: \(action) \(index + 1) of \(attempts) was refused after \(index) went out, so no other "
+    69	                        + "click method was tried. Call get_app_state and check the app's state before clicking again."
+    70	                )
+    71	            }
+    72	            return false
+    73	        }
+    74	        // Only a legacy AXOpen reaches here without success; it already opened, so never open it again.
+    75	        if result != .success {
+    76	            return true
+    77	        }
+    78	        if index < attempts - 1 {
+    79	            pause()
+    80	        }
+    81	    }
+    82	
+    83	    return true
+    84	}
+    85	
+    86	/// The refusal for an element-index press on a control that says it is disabled, or nil to go ahead. AppKit answers
+    87	/// AXPress on a disabled NSButton with success and runs nothing, so without this the click reads as delivered. A
+    88	/// menu item is let through: a closed menu reports its items as they were when it last opened, and the app decides.
+    89	/// An unknown role is not exempt.
+    90	func disabledControlRefusal(enabled: Bool?, role: String?, elementIndex: String) -> String? {
+    91	    guard enabled == false, role != kAXMenuItemRole as String, role != kAXMenuBarItemRole as String else {
+    92	        return nil
+    93	    }
+    94	    return "element \(elementIndex) is disabled, so nothing was sent. Wait for it to be enabled, or act on another element."
+    95	}
+=== NEW FILE packages/OpenComputerUseKit/Sources/OpenComputerUseKit/SecureTextField.swift
+     1	import ApplicationServices
+     2	
+     3	/// Password fields.
+     4	///
+     5	/// AppKit answers "" for a secure field's value, and type_text once took that as the field's text: it wrote the typed
+     6	/// characters back as the whole value and so wiped the password. An app that answers the value in clear would put the
+     7	/// secret into snapshots instead. Both are closed by classifying the element first: type_text posts keys to a secure
+     8	/// field, and the snapshot accessor drops its value and selected text.
+     9	///
+    10	/// Classification fails open: when neither the role nor the subrole can be read, the element is not treated as secure.
+    11	
+    12	/// The role some apps report for a password field instead of the subrole. The SDK has no constant for it.
+    13	private let secureTextFieldRole = "AXSecureTextField"
+    14	
+    15	/// Pure. Whether the role or the subrole marks a password field.
+    16	func isSecureTextElement(role: String?, subrole: String?) -> Bool {
+    17	    role == secureTextFieldRole || subrole == kAXSecureTextFieldSubrole as String
+    18	}
+    19	
+    20	/// Pure. Whether the attribute carries a text field's content, which a password field must never reveal.
+    21	func isSecretTextAttribute(_ attribute: String) -> Bool {
+    22	    attribute == kAXValueAttribute as String || attribute == kAXSelectedTextAttribute as String
+    23	}
+=== NEW FILE packages/OpenComputerUseKit/Sources/OpenComputerUseKit/TypedTextReplacement.swift
+     1	import ApplicationServices
+     2	import Foundation
+     3	
+     4	/// Pure. Replaces `selection` in `value` with `text` and returns the new value and the caret after the inserted text.
+     5	/// Accessibility ranges count UTF-16 units, so the splice does too. Returns nil for a range that is out of bounds or
+     6	/// that starts or ends between the two halves of a surrogate pair.
+     7	func typedTextReplacement(value: String, selection: CFRange, text: String) -> (value: String, caret: Int)? {
+     8	    let units = Array(value.utf16)
+     9	    guard selection.location >= 0, selection.location <= units.count,
+    10	          selection.length >= 0, selection.length <= units.count - selection.location
+    11	    else {
+    12	        return nil
+    13	    }
+    14	
+    15	    let end = selection.location + selection.length
+    16	    func splitsSurrogatePair(_ offset: Int) -> Bool {
+    17	        offset > 0 && offset < units.count
+    18	            && UTF16.isLeadSurrogate(units[offset - 1]) && UTF16.isTrailSurrogate(units[offset])
+    19	    }
+    20	    guard !splitsSurrogatePair(selection.location), !splitsSurrogatePair(end) else {
+    21	        return nil
+    22	    }
+    23	
+    24	    let range = NSRange(location: selection.location, length: selection.length)
+    25	    return ((value as NSString).replacingCharacters(in: range, with: text), selection.location + text.utf16.count)
+    26	}
+    27	
+    28	/// The reads and writes the accessibility text write needs, injected so the sequence can be tested without
+    29	/// Accessibility permission. Production binds them to one focused element.
+    30	struct TypedTextWriteBindings {
+    31	    var isSelectedTextSettable: () -> Bool
+    32	    var isValueSettable: () -> Bool
+    33	    var isSelectionSettable: () -> Bool
+    34	    var readValue: () -> String?
+    35	    var readSelection: () -> CFRange?
+    36	    /// The text the selection range indexes into. A field showing only its placeholder reports the placeholder as its
+    37	    /// value; this returns "" for it, so typed text replaces the placeholder instead of being spliced into it.
+    38	    var spliceBase: (_ reportedValue: String) -> String
+    39	    var isStillFocused: () -> Bool
+    40	    var writeSelectedText: (String) -> AXError
+    41	    var writeValue: (String) -> AXError
+    42	    var writeSelection: (CFRange) -> AXError
+    43	    /// Debug output. Receives booleans only, never the value or the typed text.
+    44	    var log: (String) -> Void = { _ in }
+    45	}
+    46	
+    47	private let readTextFirstSuffix = "Read the current text before retrying."
+    48	private let readStateFirstSuffix = "Read the app state and try again."
+    49	
+    50	/// Writes typed text into the focused element through accessibility: into AXSelectedText when it is settable (the
+    51	/// control keeps its caret and rich text), otherwise into AXValue at the selection, followed by moving the caret to
+    52	/// the end of the inserted text.
+    53	///
+    54	/// False only when nothing was written. Throws once a write was attempted and failed or could not be verified.
+    55	/// Every check that can fail without a write runs before the first write, and nothing here posts keys: the caller
+    56	/// sends keys only on false, so a write that may have half-landed is never typed a second time.
+    57	func writeTypedTextThroughAccessibility(_ text: String, isSecure: Bool, bindings: TypedTextWriteBindings) throws -> Bool {
+    58	    // A password field answers "" for its value, so any write here would replace the secret.
+    59	    if isSecure {
+    60	        return false
+    61	    }
+    62	
+    63	    if bindings.isSelectedTextSettable() {
+    64	        guard bindings.isStillFocused() else {
+    65	            throw ComputerUseError.stateUnavailable("type_text focus changed before input. \(readStateFirstSuffix)")
+    66	        }
+    67	        let result = bindings.writeSelectedText(text)
+    68	        guard result == .success else {
+    69	            throw ComputerUseError.message(
+    70	                "type_text AXUIElementSetAttributeValue(AXSelectedText) failed with \(result.rawValue). "
+    71	                    + readTextFirstSuffix
+    72	            )
+    73	        }
+    74	        return true
+    75	    }
+    76	
+    77	    let valueWritable = bindings.isValueSettable()
+    78	    let rangeWritable = bindings.isSelectionSettable()
+    79	    let originalValue = bindings.readValue()
+    80	    let originalSelection = bindings.readSelection()
+    81	    bindings.log(
+    82	        "type_text value_writable=\(valueWritable) range_writable=\(rangeWritable) "
+    83	            + "value_readable=\(originalValue != nil) selection_readable=\(originalSelection != nil)"
+    84	    )
+    85	    guard valueWritable, rangeWritable, let original = originalValue, let selection = originalSelection else {
+    86	        return false
+    87	    }
+    88	
+    89	    guard let replacement = typedTextReplacement(value: bindings.spliceBase(original), selection: selection, text: text) else {
+    90	        return false
+    91	    }
+    92	
+    93	    guard bindings.readValue() == original,
+    94	          let current = bindings.readSelection(),
+    95	          current.location == selection.location, current.length == selection.length
+    96	    else {
+    97	        throw ComputerUseError.stateUnavailable("type_text text or selection changed before input. \(readStateFirstSuffix)")
+    98	    }
+    99	
+   100	    guard bindings.isStillFocused() else {
+   101	        throw ComputerUseError.stateUnavailable("type_text focus changed before input. \(readStateFirstSuffix)")
+   102	    }
+   103	    let result = bindings.writeValue(replacement.value)
+   104	    guard result == .success else {
+   105	        throw ComputerUseError.message(
+   106	            "type_text AXUIElementSetAttributeValue(AXValue) failed with \(result.rawValue). \(readTextFirstSuffix)"
+   107	        )
+   108	    }
+   109	
+   110	    guard bindings.isStillFocused() else {
+   111	        throw ComputerUseError.stateUnavailable(
+   112	            "type_text focus changed after writing; caret was not moved. \(readTextFirstSuffix)"
+   113	        )
+   114	    }
+   115	    guard bindings.readValue() == replacement.value else {
+   116	        throw ComputerUseError.stateUnavailable(
+   117	            "type_text value changed after writing; caret was not moved. \(readTextFirstSuffix)"
+   118	        )
+   119	    }
+   120	
+   121	    let caret = CFRange(location: replacement.caret, length: 0)
+   122	    guard bindings.writeSelection(caret) == .success,
+   123	          let applied = bindings.readSelection(),
+   124	          applied.location == caret.location, applied.length == 0
+   125	    else {
+   126	        throw ComputerUseError.stateUnavailable(
+   127	            "type_text wrote the text but could not restore the caret. \(readTextFirstSuffix)"
+   128	        )
+   129	    }
+   130	    return true
+   131	}
+=== NEW FILE packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/ActionSafetyWiringTests.swift
+     1	import Foundation
+     2	import XCTest
+     3	@testable import OpenComputerUseKit
+     4	
+     5	/// Source-level checks that the action safety helpers are wired where they must run: the click chain grades every
+     6	/// AX answer through one stop rule, an element press reads `AXEnabled` live before any input, a drag prepares
+     7	/// its release before pressing the button, type_text writes through the checked accessibility sequence on the live
+     8	/// focus, and every snapshot read of a text value goes through the accessor that drops secure values. The helpers
+     9	/// themselves are covered by pure tests; these scans prove the production paths call them.
+    10	final class ActionSafetyWiringTests: XCTestCase {
+    11	    private static let kitSourcesDirectory: URL = {
+    12	        var url = URL(fileURLWithPath: #filePath)
+    13	        for _ in 0..<3 {
+    14	            url.deleteLastPathComponent()
+    15	        }
+    16	        return url.appendingPathComponent("Sources/OpenComputerUseKit", isDirectory: true)
+    17	    }()
+    18	
+    19	    /// A type member or file-scope function declaration, indented 0 to 4 spaces.
+    20	    private static let functionStart = try! NSRegularExpression(
+    21	        pattern: #"^ {0,4}(public |private |fileprivate )?(static )?func "#
+    22	    )
+    23	
+    24	    private func sourceLines(_ fileName: String) throws -> [String] {
+    25	        let url = Self.kitSourcesDirectory.appendingPathComponent(fileName)
+    26	        return try String(contentsOf: url, encoding: .utf8).components(separatedBy: "\n")
+    27	    }
+    28	
+    29	    /// The lines of the first function whose declaration line starts with `declarationPrefix` (leading spaces
+    30	    /// included), up to the next declaration that `functionStart` matches. Nil when no line has the prefix.
+    31	    private func functionBody(declarationPrefix: String, in lines: [String]) -> [String]? {
+    32	        guard let start = lines.firstIndex(where: { $0.hasPrefix(declarationPrefix) }) else {
+    33	            return nil
+    34	        }
+    35	        var end = lines.count
+    36	        for index in (start + 1)..<lines.count {
+    37	            let line = lines[index]
+    38	            let range = NSRange(line.startIndex..<line.endIndex, in: line)
+    39	            if Self.functionStart.firstMatch(in: line, range: range) != nil {
+    40	                end = index
+    41	                break
+    42	            }
+    43	        }
+    44	        return Array(lines[start..<end])
+    45	    }
+    46	
+    47	    private func body(_ declarationPrefix: String, in fileName: String) throws -> [String] {
+    48	        let lines = try sourceLines(fileName)
+    49	        return try XCTUnwrap(
+    50	            functionBody(declarationPrefix: declarationPrefix, in: lines),
+    51	            "no declaration starting with '\(declarationPrefix)' in \(fileName)"
+    52	        )
+    53	    }
+    54	
+    55	    private func firstLine(containing token: String, in lines: [String]) -> Int? {
+    56	        lines.firstIndex(where: { $0.contains(token) })
+    57	    }
+    58	
+    59	    private func joined(_ lines: [String]) -> String {
+    60	        lines.joined(separator: "\n")
+    61	    }
+    62	
+    63	    func testClickActionDispatchGradesEveryAnswerThroughTheSequence() throws {
+    64	        let lines = try body("    private func performAction(", in: "ComputerUseService.swift")
+    65	        XCTAssertTrue(joined(lines).contains("performClickActionSequence("))
+    66	        XCTAssertFalse(joined(lines).contains("case .failure"))
+    67	    }
+    68	
+    69	    func testContainingListSelectionGradesTheWriteThroughTheStopRule() throws {
+    70	        let lines = try body("    private func selectContainingListItem(", in: "ComputerUseService.swift")
+    71	        XCTAssertTrue(joined(lines).contains("clickAttributeWasSet("))
+    72	        XCTAssertFalse(joined(lines).contains("case .failure"))
+    73	    }
+    74	
+    75	    func testElementClickReadsEnabledStateBeforeComputingTheClickPoint() throws {
+    76	        let lines = try body("    func click(", in: "ComputerUseService.swift")
+    77	        let lookup = try XCTUnwrap(
+    78	            firstLine(containing: "lookupActionableElement(snapshot: snapshot, index: elementIndex)", in: lines),
+    79	            "the element click branch must look the element up through lookupActionableElement"
+    80	        )
+    81	        let clickPoint = try XCTUnwrap(firstLine(containing: "clickPoint(for: record", in: lines))
+    82	        XCTAssertLessThan(lookup, clickPoint)
+    83	    }
+    84	
+    85	    func testSecondaryActionReadsEnabledStateBeforePerformingTheAction() throws {
+    86	        let lines = try body("    func performSecondaryAction(", in: "ComputerUseService.swift")
+    87	        let lookup = try XCTUnwrap(firstLine(containing: "lookupActionableElement(", in: lines))
+    88	        XCTAssertNil(firstLine(containing: "lookupElement(", in: lines))
+    89	        let perform = try XCTUnwrap(firstLine(containing: "AXUIElementPerformAction(", in: lines))
+    90	        XCTAssertLessThan(lookup, perform)
+    91	    }
+    92	
+    93	    /// The call-site scans above only prove the name is used; this proves the helper still reads `AXEnabled` live and
+    94	    /// throws the refusal, so it cannot shrink to a plain lookup with every other test still green.
+    95	    func testActionableLookupReadsEnabledLiveAndThrowsTheRefusal() throws {
+    96	        let text = joined(try body("    private func lookupActionableElement(", in: "ComputerUseService.swift"))
+    97	        for token in ["kAXEnabledAttribute", "AXUIElementCopyAttributeValue(", "disabledControlRefusal(", "throw "] {
+    98	            XCTAssertTrue(text.contains(token), token)
+    99	        }
+   100	    }
+   101	
+   102	    func testSkyKeyMenuWalkHasNoDisabledCheck() throws {
+   103	        let text = joined(try sourceLines("SkyKeyboardSimulation.swift"))
+   104	        XCTAssertFalse(text.contains("disabledControlRefusal("))
+   105	        XCTAssertFalse(text.contains("lookupActionableElement("))
+   106	    }
+   107	
+   108	    func testDragsPrepareTheReleaseBeforePressingAndReleaseOnFailure() throws {
+   109	        for declaration in ["    static func dragTargeted(", "    static func dragGlobally("] {
+   110	            let lines = try body(declaration, in: "InputSimulation.swift")
+   111	            let prepared = try XCTUnwrap(firstLine(containing: "preparedMouseRelease(", in: lines), declaration)
+   112	            let down = try XCTUnwrap(firstLine(containing: ".leftMouseDown", in: lines), declaration)
+   113	            let guarded = try XCTUnwrap(firstLine(containing: "withMouseReleaseOnFailure(", in: lines), declaration)
+   114	            let up = try XCTUnwrap(firstLine(containing: ".leftMouseUp", in: lines), declaration)
+   115	            XCTAssertLessThan(prepared, down, declaration)
+   116	            XCTAssertLessThan(down, guarded, declaration)
+   117	            XCTAssertLessThan(guarded, up, declaration)
+   118	        }
+   119	    }
+   120	
+   121	    /// The drag steps and the final release must run inside the release guard. A first-line order check alone would
+   122	    /// still pass if either moved after the guard's closing brace, where a failure would leave the button held.
+   123	    func testDragStepsAndFinalReleaseRunInsideTheReleaseGuard() throws {
+   124	        let closingLine = "        }"
+   125	        for declaration in ["    static func dragTargeted(", "    static func dragGlobally("] {
+   126	            let lines = try body(declaration, in: "InputSimulation.swift")
+   127	            let opening = try XCTUnwrap(firstLine(containing: "withMouseReleaseOnFailure(", in: lines), declaration)
+   128	            let closing = try XCTUnwrap(
+   129	                lines.indices.first(where: { $0 > opening && lines[$0] == closingLine }),
+   130	                "\(declaration): no line closes the release guard"
+   131	            )
+   132	            let steps = try XCTUnwrap(firstLine(containing: "postDragSteps(", in: lines), declaration)
+   133	            let up = try XCTUnwrap(firstLine(containing: ".leftMouseUp", in: lines), declaration)
+   134	            XCTAssertTrue((opening + 1..<closing).contains(steps), declaration)
+   135	            XCTAssertTrue((opening + 1..<closing).contains(up), declaration)
+   136	            XCTAssertEqual(lines.filter { $0.contains("postDragSteps(") }.count, 1, declaration)
+   137	            XCTAssertEqual(lines.filter { $0.contains(".leftMouseUp") }.count, 1, declaration)
+   138	        }
+   139	    }
+   140	
+   141	    // MARK: - type_text write path
+   142	
+   143	    func testTypeTextHasNoAppendWriteAndNoSnapshotFocusChooser() throws {
+   144	        let text = joined(try sourceLines("ComputerUseService.swift"))
+   145	        XCTAssertFalse(text.contains("typeTextBySettingFocusedValueIfAvailable"))
+   146	        XCTAssertFalse(text.contains("typingTargetElement("))
+   147	    }
+   148	
+   149	    /// A single call and a batch step both read the focus live and write through the checked sequence.
+   150	    func testTypeTextReadsFocusLiveAndWritesThroughTheCheckedSequence() throws {
+   151	        let lines = try body(
+   152	            "    func typeText(app query: String, text: String, keyMethod: KeyMethod = .auto, context: ActionContext)",
+   153	            in: "ComputerUseService.swift"
+   154	        )
+   155	        let text = joined(lines)
+   156	        XCTAssertTrue(text.contains("liveFocusedElement(pinned: snapshot)"))
+   157	        XCTAssertTrue(text.contains("typeTextUsingAccessibility("))
+   158	        XCTAssertFalse(text.contains("snapshot.focusedElement"))
+   159	    }
+   160	
+   161	    /// The accessibility write helper must hand the work to the checked sequence and pass the secure flag, or a
+   162	    /// password field could be overwritten through AXValue. The focus probe must report whether AXSelectedText is
+   163	    /// settable, or a control that accepts only AXSelectedText is routed to keys.
+   164	    func testTypeTextHelpersKeepTheSecureFlagAndTheSelectedTextProbe() throws {
+   165	        let write = joined(try body("    private func typeTextUsingAccessibility(", in: "ComputerUseService.swift"))
+   166	        XCTAssertTrue(write.contains("return try writeTypedTextThroughAccessibility("))
+   167	        XCTAssertTrue(write.contains("isSecure: focus.isSecure"))
+   168	        XCTAssertTrue(write.contains("isSelectedTextSettable:"))
+   169	
+   170	        let focus = joined(try body("    private func typeTextFocus(", in: "ComputerUseService.swift"))
+   171	        XCTAssertTrue(focus.contains("isSelectedTextSettable:"))
+   172	        XCTAssertTrue(focus.contains("kAXSelectedTextAttribute"))
+   173	    }
+   174	
+   175	    /// A switch that lists `.failure` with `.cannotComplete` treats a write that may have landed as "not written",
+   176	    /// which is how a half-applied write used to be sent again as keys.
+   177	    func testNoSwitchTreatsFailureAndCannotCompleteAsNothingHappened() throws {
+   178	        let offending = try sourceLines("ComputerUseService.swift").filter { line in
+   179	            line.contains("case .") && line.contains(".failure") && line.contains(".cannotComplete")
+   180	        }
+   181	        XCTAssertEqual(offending, [])
+   182	    }
+   183	
+   184	    private static let declarationName = try! NSRegularExpression(
+   185	        pattern: #"\b(?:func|static let|static var)\s+([A-Za-z_][A-Za-z0-9_]*)"#
+   186	    )
+   187	
+   188	    /// The nearest function or static property declared at or above `lineIndex`, the way the background invariant
+   189	    /// scan names a site.
+   190	    private func enclosingDeclaration(in lines: [String], before lineIndex: Int) -> (name: String, line: String) {
+   191	        for index in stride(from: lineIndex, through: 0, by: -1) {
+   192	            let line = lines[index]
+   193	            let range = NSRange(line.startIndex..., in: line)
+   194	            if let match = Self.declarationName.firstMatch(in: line, range: range),
+   195	               let nameRange = Range(match.range(at: 1), in: line) {
+   196	                return (String(line[nameRange]), line)
+   197	            }
+   198	        }
+   199	        return ("<file scope>", "")
+   200	    }
+   201	
+   202	    private func isComment(_ line: String) -> Bool {
+   203	        let trimmed = line.trimmingCharacters(in: .whitespaces)
+   204	        return trimmed.hasPrefix("//") || trimmed.hasPrefix("*") || trimmed.hasPrefix("/*")
+   205	    }
+   206	
+   207	    /// The snapshot accessor that every AXValue and AXSelectedText read goes through drops secret attributes on a
+   208	    /// secure element. The unguarded single read is called only from that accessor and from the URL reader, and the
+   209	    /// URL reader only ever reads the URL attribute.
+   210	    func testSnapshotValueAccessorDropsSecretAttributesOnSecureElements() throws {
+   211	        let accessorPrefix =
+   212	            "private func attributeValue(of element: AXUIElement, attribute: String, prefetch: AXAttributePrefetch?)"
+   213	        let urlReaderPrefix = "private func urlValue("
+   214	        let accessor = joined(try body(accessorPrefix, in: "AccessibilitySnapshot.swift"))
+   215	        XCTAssertTrue(accessor.contains("isSecretTextAttribute("))
+   216	        XCTAssertTrue(accessor.contains("isSecureTextElement("))
+   217	
+   218	        let lines = try sourceLines("AccessibilitySnapshot.swift")
+   219	        var unguardedCallers: Set<String> = []
+   220	        for (index, line) in lines.enumerated()
+   221	        where line.contains("attributeValue(of:") && !line.contains("prefetch:") && !line.contains("func ")
+   222	            && !isComment(line)
+   223	        {
+   224	            let declaration = enclosingDeclaration(in: lines, before: index).line
+   225	            unguardedCallers.insert(declaration.hasPrefix(accessorPrefix) ? "accessor" : declaration.trimmingCharacters(in: .whitespaces))
+   226	        }
+   227	        XCTAssertEqual(unguardedCallers, ["accessor", "private func urlValue("])
+   228	
+   229	        let urlReads = lines.filter { $0.contains("urlValue(of:") && !isComment($0) }
+   230	        XCTAssertFalse(urlReads.isEmpty)
+   231	        for line in urlReads {
+   232	            XCTAssertTrue(line.contains("attribute: kAXURLAttribute"), line)
+   233	        }
+   234	        XCTAssertTrue(lines.contains { $0.hasPrefix(urlReaderPrefix) })
+   235	    }
+   236	
+   237	    /// Every place in the kit that names the value or selected-text attribute. A new reader must be added here on
+   238	    /// purpose, after checking that it cannot put a secure field's text into output.
+   239	    private static let secretTextAttributeSites: Set<String> = [
+   240	        "AccessibilityAttributePrefetch.swift:renderAttributes",
+   241	        "AccessibilityAttributePrefetch.swift:textWalkAttributes",
+   242	        "AccessibilityAttributePrefetch.swift:selectedTextAttributes",
+   243	        "AccessibilitySnapshot.swift:summarizeTraits",
+   244	        "AccessibilitySnapshot.swift:valueTypeTrait",
+   245	        "AccessibilitySnapshot.swift:copySelectedText",
+   246	        "AccessibilitySnapshot.swift:sanitizedValue",
+   247	        "ComputerUseService.swift:setValue",
+   248	        "ComputerUseService.swift:accessibilityLabels",
+   249	        "ComputerUseService.swift:typeTextFocus",
+   250	        "ComputerUseService.swift:typeTextUsingAccessibility",
+   251	        "ComputerUseService.swift:editableBaseValue",
+   252	        "ComputerUseService.swift:editableDescendantTextValues",
+   253	        "SecureTextField.swift:isSecretTextAttribute",
+   254	    ]
+   255	
+   256	    func testSecretTextAttributeReadersStayOnTheAllowlist() throws {
+   257	        let tokens = ["kAXValueAttribute", "kAXSelectedTextAttribute", "\"AXValue\"", "\"AXSelectedText\""]
+   258	        let names = try FileManager.default.contentsOfDirectory(atPath: Self.kitSourcesDirectory.path)
+   259	            .filter { $0.hasSuffix(".swift") }
+   260	            .sorted()
+   261	        XCTAssertFalse(names.isEmpty)
+   262	        var sites: [String] = []
+   263	        for name in names {
+   264	            let lines = try sourceLines(name)
+   265	            for (index, line) in lines.enumerated() where !isComment(line) && tokens.contains(where: line.contains) {
+   266	                sites.append("\(name):\(enclosingDeclaration(in: lines, before: index).name)")
+   267	            }
+   268	        }
+   269	        XCTAssertEqual(Set(sites), Self.secretTextAttributeSites)
+   270	    }
+   271	}
+=== NEW FILE packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/ClickOutcomeGradingTests.swift
+     1	import ApplicationServices
+     2	import XCTest
+     3	@testable import OpenComputerUseKit
+     4	
+     5	/// The click chain may try another way only when the app's answer proves it ran nothing. Any answer that can come
+     6	/// after the app acted stops the chain and throws, so one click never lands twice.
+     7	final class ClickOutcomeGradingTests: XCTestCase {
+     8	    /// Every case of the SDK `AXError` enum (AXError.h, `kAXErrorSuccess` through `kAXErrorNotEnoughPrecision`),
+     9	    /// listed by hand so the expected tables below do not depend on the switch statements under test.
+    10	    private static let allAXErrors: [AXError] = [
+    11	        .success,
+    12	        .failure,
+    13	        .illegalArgument,
+    14	        .invalidUIElement,
+    15	        .invalidUIElementObserver,
+    16	        .cannotComplete,
+    17	        .attributeUnsupported,
+    18	        .actionUnsupported,
+    19	        .notificationUnsupported,
+    20	        .notImplemented,
+    21	        .notificationAlreadyRegistered,
+    22	        .notificationNotRegistered,
+    23	        .apiDisabled,
+    24	        .noValue,
+    25	        .parameterizedAttributeUnsupported,
+    26	        .notEnoughPrecision,
+    27	    ]
+    28	
+    29	    /// The intended contract for an AXPress answer: "ran", "refused" (the app ran nothing, try another way) or
+    30	    /// "stop" (the app may have acted, or the answer is not understood).
+    31	    private static let pressContract: [AXError: String] = [
+    32	        .success: "ran",
+    33	        .failure: "stop",
+    34	        .illegalArgument: "refused",
+    35	        .invalidUIElement: "refused",
+    36	        .invalidUIElementObserver: "stop",
+    37	        .cannotComplete: "stop",
+    38	        .attributeUnsupported: "stop",
+    39	        .actionUnsupported: "refused",
+    40	        .notificationUnsupported: "stop",
+    41	        .notImplemented: "refused",
+    42	        .notificationAlreadyRegistered: "stop",
+    43	        .notificationNotRegistered: "stop",
+    44	        .apiDisabled: "stop",
+    45	        .noValue: "stop",
+    46	        .parameterizedAttributeUnsupported: "stop",
+    47	        .notEnoughPrecision: "stop",
+    48	    ]
+    49	
+    50	    /// AXOpen differs from AXPress in one place: legacy apps answer attributeUnsupported after opening.
+    51	    private static let openContract: [AXError: String] = {
+    52	        var table = pressContract
+    53	        table[.attributeUnsupported] = "ran"
+    54	        return table
+    55	    }()
+    56	
+    57	    /// The intended contract for an attribute the click chain writes: "set", "refused" (never applied) or "stop".
+    58	    private static let attributeContract: [AXError: String] = [
+    59	        .success: "set",
+    60	        .failure: "stop",
+    61	        .illegalArgument: "refused",
+    62	        .invalidUIElement: "refused",
+    63	        .invalidUIElementObserver: "stop",
+    64	        .cannotComplete: "stop",
+    65	        .attributeUnsupported: "refused",
+    66	        .actionUnsupported: "refused",
+    67	        .notificationUnsupported: "stop",
+    68	        .notImplemented: "refused",
+    69	        .notificationAlreadyRegistered: "stop",
+    70	        .notificationNotRegistered: "stop",
+    71	        .apiDisabled: "stop",
+    72	        .noValue: "refused",
+    73	        .parameterizedAttributeUnsupported: "stop",
+    74	        .notEnoughPrecision: "stop",
+    75	    ]
+    76	
+    77	    private func ran(_ result: AXError, _ action: String = kAXPressAction) -> String {
+    78	        do {
+    79	            return try clickActionRan(result, action: action) ? "ran" : "refused"
+    80	        } catch {
+    81	            return "stop"
+    82	        }
+    83	    }
+    84	
+    85	    private func set(_ result: AXError) -> String {
+    86	        do {
+    87	            return try clickAttributeWasSet(result, attribute: kAXSelectedChildrenAttribute) ? "set" : "refused"
+    88	        } catch {
+    89	            return "stop"
+    90	        }
+    91	    }
+    92	
+    93	    private func message(of body: () throws -> Any) -> String? {
+    94	        do {
+    95	            _ = try body()
+    96	            return nil
+    97	        } catch {
+    98	            return (error as? ComputerUseError)?.errorDescription
+    99	        }
+   100	    }
+   101	
+   102	    func testClickSequenceNeverFallsBackAfterPartialDelivery() throws {
+   103	        let throwingOutcomes: [[AXError]] = [[.success, .actionUnsupported], [.success, .cannotComplete], [.cannotComplete]]
+   104	        for outcomes in throwingOutcomes {
+   105	            var calls = 0
+   106	            XCTAssertThrowsError(try performClickActionSequence(action: "AXPress", repeatCount: 3, send: {
+   107	                defer { calls += 1 }
+   108	                return outcomes[calls]
+   109	            }, pause: {}), "\(outcomes.map(\.rawValue))")
+   110	            XCTAssertEqual(calls, outcomes.count, "\(outcomes.map(\.rawValue))")
+   111	        }
+   112	
+   113	        var calls = 0
+   114	        XCTAssertFalse(try performClickActionSequence(action: "AXPress", repeatCount: 2, send: {
+   115	            calls += 1
+   116	            return .actionUnsupported
+   117	        }, pause: {}))
+   118	        XCTAssertEqual(calls, 1)
+   119	
+   120	        calls = 0
+   121	        XCTAssertTrue(try performClickActionSequence(action: "AXPress", repeatCount: 2, send: {
+   122	            calls += 1
+   123	            return .success
+   124	        }, pause: {}))
+   125	        XCTAssertEqual(calls, 2)
+   126	
+   127	        calls = 0
+   128	        XCTAssertTrue(try performClickActionSequence(action: "AXOpen", repeatCount: 2, send: {
+   129	            calls += 1
+   130	            return .attributeUnsupported
+   131	        }, pause: {}))
+   132	        XCTAssertEqual(calls, 1, "an AXOpen that answered attributeUnsupported already opened; it must not open twice")
+   133	    }
+   134	
+   135	    func testPausesOnlyBetweenDeliveredPresses() throws {
+   136	        var pauses = 0
+   137	        XCTAssertTrue(try performClickActionSequence(action: "AXPress", repeatCount: 3, send: { .success }, pause: {
+   138	            pauses += 1
+   139	        }))
+   140	        XCTAssertEqual(pauses, 2)
+   141	    }
+   142	
+   143	    func testClickChainTriesAnotherWayOnlyWhenTheAppRanNothing() {
+   144	        XCTAssertEqual(ran(.success), "ran")
+   145	        for refused: AXError in [.actionUnsupported, .illegalArgument, .notImplemented, .invalidUIElement] {
+   146	            XCTAssertEqual(ran(refused), "refused", "\(refused.rawValue)")
+   147	        }
+   148	        // An app busy past the AX timeout answers cannotComplete while the press runs.
+   149	        for mayHaveActed: AXError in [.failure, .cannotComplete, .attributeUnsupported, .noValue, .apiDisabled] {
+   150	            XCTAssertEqual(ran(mayHaveActed), "stop", "\(mayHaveActed.rawValue)")
+   151	        }
+   152	        XCTAssertEqual(ran(.attributeUnsupported, "AXOpen"), "ran")
+   153	
+   154	        XCTAssertEqual(set(.success), "set")
+   155	        for refused: AXError in [.attributeUnsupported, .actionUnsupported, .illegalArgument, .noValue, .notImplemented, .invalidUIElement] {
+   156	            XCTAssertEqual(set(refused), "refused", "\(refused.rawValue)")
+   157	        }
+   158	        for mayHaveApplied: AXError in [.failure, .cannotComplete] {
+   159	            XCTAssertEqual(set(mayHaveApplied), "stop", "\(mayHaveApplied.rawValue)")
+   160	        }
+   161	    }
+   162	
+   163	    func testEveryAXErrorIsGradedByTheStatedContract() throws {
+   164	        XCTAssertEqual(Self.allAXErrors.count, 16)
+   165	        XCTAssertEqual(Set(Self.allAXErrors.map(\.rawValue)).count, 16)
+   166	        for result in Self.allAXErrors {
+   167	            let press = try XCTUnwrap(Self.pressContract[result], "\(result.rawValue)")
+   168	            let open = try XCTUnwrap(Self.openContract[result], "\(result.rawValue)")
+   169	            let attribute = try XCTUnwrap(Self.attributeContract[result], "\(result.rawValue)")
+   170	            XCTAssertEqual(ran(result), press, "AXPress \(result.rawValue)")
+   171	            XCTAssertEqual(ran(result, "AXOpen"), open, "AXOpen \(result.rawValue)")
+   172	            XCTAssertEqual(set(result), attribute, "attribute \(result.rawValue)")
+   173	
+   174	            for (action, expected) in [(kAXPressAction, press), ("AXOpen", open)] {
+   175	                let sequence: String
+   176	                do {
+   177	                    sequence = try performClickActionSequence(action: action, repeatCount: 1, send: { result }, pause: {})
+   178	                        ? "ran" : "refused"
+   179	                } catch {
+   180	                    sequence = "stop"
+   181	                }
+   182	                XCTAssertEqual(sequence, expected, "sequence \(action) \(result.rawValue)")
+   183	            }
+   184	        }
+   185	    }
+   186	
+   187	    func testMayHaveActedMessagesUseTheForkWording() {
+   188	        XCTAssertEqual(
+   189	            message { try clickActionRan(.cannotComplete, action: kAXPressAction) },
+   190	            "click: AXPress went out and the app did not answer in time (AXError -25204). It may have run, so no other "
+   191	                + "click method was tried. Call get_app_state and check the app's state before clicking again; a repeat "
+   192	                + "could act twice."
+   193	        )
+   194	        XCTAssertEqual(
+   195	            message { try clickActionRan(.failure, action: kAXPressAction) },
+   196	            "click: AXPress went out and the app answered AXError -25200. It may have run, so no other click method was "
+   197	                + "tried. Call get_app_state and check the app's state before clicking again; a repeat could act twice."
+   198	        )
+   199	
+   200	        var calls = 0
+   201	        let outcomes: [AXError] = [.success, .actionUnsupported]
+   202	        XCTAssertEqual(
+   203	            message {
+   204	                try performClickActionSequence(action: kAXPressAction, repeatCount: 3, send: {
+   205	                    defer { calls += 1 }
+   206	                    return outcomes[calls]
+   207	                }, pause: {})
+   208	            },
+   209	            "click: AXPress 2 of 3 was refused after 1 went out, so no other click method was tried. Call get_app_state "
+   210	                + "and check the app's state before clicking again."
+   211	        )
+   212	    }
+   213	
+   214	    func testEveryStopMessageTellsTheCallerToReadStateFirst() throws {
+   215	        var messages: [String] = []
+   216	        for result: AXError in [.failure, .cannotComplete, .attributeUnsupported, .noValue] {
+   217	            messages.append(try XCTUnwrap(message { try clickActionRan(result, action: kAXPressAction) }))
+   218	        }
+   219	        for result: AXError in [.failure, .cannotComplete] {
+   220	            messages.append(try XCTUnwrap(message {
+   221	                try clickAttributeWasSet(result, attribute: kAXSelectedChildrenAttribute)
+   222	            }))
+   223	        }
+   224	        for outcomes: [AXError] in [[.success, .actionUnsupported], [.success, .cannotComplete], [.success, .success, .illegalArgument]] {
+   225	            var calls = 0
+   226	            messages.append(try XCTUnwrap(message {
+   227	                try performClickActionSequence(action: kAXPressAction, repeatCount: 3, send: {
+   228	                    defer { calls += 1 }
+   229	                    return outcomes[calls]
+   230	                }, pause: {})
+   231	            }))
+   232	        }
+   233	
+   234	        for text in messages {
+   235	            XCTAssertTrue(text.contains("may have run") || text.contains("went out"), text)
+   236	            XCTAssertTrue(text.contains("get_app_state"), text)
+   237	        }
+   238	    }
+   239	
+   240	    func testUnknownAnswersKeepTheirRawErrorText() {
+   241	        XCTAssertEqual(
+   242	            message { try clickActionRan(.apiDisabled, action: kAXPressAction) },
+   243	            "AXUIElementPerformAction(AXPress) failed with -25211"
+   244	        )
+   245	        XCTAssertEqual(
+   246	            message { try clickAttributeWasSet(.apiDisabled, attribute: kAXSelectedChildrenAttribute) },
+   247	            "AXUIElementSetAttributeValue(AXSelectedChildren) failed with -25211"
+   248	        )
+   249	    }
+   250	}
+=== NEW FILE packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/DisabledControlRefusalTests.swift
+     1	import ApplicationServices
+     2	import XCTest
+     3	@testable import OpenComputerUseKit
+     4	
+     5	/// An element-index press on a control that says it is disabled is refused before any input goes out. AppKit answers
+     6	/// AXPress on a disabled button with success and runs nothing, so without the refusal the click reads as delivered.
+     7	final class DisabledControlRefusalTests: XCTestCase {
+     8	    func testPressOnADisabledControlIsRefusedBeforeInput() {
+     9	        XCTAssertEqual(
+    10	            disabledControlRefusal(enabled: false, role: kAXButtonRole as String, elementIndex: "3"),
+    11	            "element 3 is disabled, so nothing was sent. Wait for it to be enabled, or act on another element."
+    12	        )
+    13	        XCTAssertNil(disabledControlRefusal(enabled: true, role: kAXButtonRole as String, elementIndex: "3"))
+    14	    }
+    15	
+    16	    func testAnElementWithoutAnEnabledValueIsNotRefused() {
+    17	        // A window or group without AXEnabled is not refused.
+    18	        XCTAssertNil(disabledControlRefusal(enabled: nil, role: kAXWindowRole as String, elementIndex: "0"))
+    19	    }
+    20	
+    21	    func testMenuItemsAreLeftToTheApp() {
+    22	        // A closed menu reports its items as they were when it last opened, so the app decides.
+    23	        XCTAssertNil(disabledControlRefusal(enabled: false, role: kAXMenuItemRole as String, elementIndex: "9"))
+    24	        XCTAssertNil(disabledControlRefusal(enabled: false, role: kAXMenuBarItemRole as String, elementIndex: "8"))
+    25	    }
+    26	
+    27	    func testAnUnknownRoleIsNotExempt() {
+    28	        XCTAssertEqual(
+    29	            disabledControlRefusal(enabled: false, role: nil, elementIndex: "5"),
+    30	            "element 5 is disabled, so nothing was sent. Wait for it to be enabled, or act on another element."
+    31	        )
+    32	    }
+    33	}
+=== NEW FILE packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/MouseReleaseOnFailureTests.swift
+     1	import CoreGraphics
+     2	import XCTest
+     3	@testable import OpenComputerUseKit
+     4	
+     5	/// A drag that fails after the button went down must still release it, exactly once, at the last point the target
+     6	/// received. These tests drive the pure helpers only; no event is posted.
+     7	final class MouseReleaseOnFailureTests: XCTestCase {
+     8	    private final class StepFailure: Error {}
+     9	
+    10	    func testAFailingBodyReleasesOnceAndRethrowsTheSameError() {
+    11	        let failure = StepFailure()
+    12	        var releases = 0
+    13	        XCTAssertThrowsError(try InputSimulation.withMouseReleaseOnFailure(release: { releases += 1 }) {
+    14	            throw failure
+    15	        }) { error in
+    16	            XCTAssertTrue((error as? StepFailure) === failure)
+    17	        }
+    18	        XCTAssertEqual(releases, 1)
+    19	    }
+    20	
+    21	    func testASucceedingBodyPostsNoExtraRelease() {
+    22	        var releases = 0
+    23	        var bodyRuns = 0
+    24	        InputSimulation.withMouseReleaseOnFailure(release: { releases += 1 }) {
+    25	            bodyRuns += 1
+    26	        }
+    27	        XCTAssertEqual(bodyRuns, 1)
+    28	        XCTAssertEqual(releases, 0)
+    29	    }
+    30	
+    31	    func testAPressThatFailsOwnsNoRelease() {
+    32	        var releases = 0
+    33	        var bodyRuns = 0
+    34	        func press() throws {
+    35	            throw StepFailure()
+    36	        }
+    37	        XCTAssertThrowsError(try {
+    38	            try press()
+    39	            InputSimulation.withMouseReleaseOnFailure(release: { releases += 1 }) {
+    40	                bodyRuns += 1
+    41	            }
+    42	        }())
+    43	        XCTAssertEqual(releases, 0)
+    44	        XCTAssertEqual(bodyRuns, 0)
+    45	    }
+    46	
+    47	    func testAFailedStepLeavesTheReleaseAtTheLastDeliveredPoint() {
+    48	        let points = (1...5).map { CGPoint(x: CGFloat($0) * 10, y: 0) }
+    49	        var delivered: [CGPoint] = []
+    50	        var releasePoint = CGPoint.zero
+    51	        XCTAssertThrowsError(try InputSimulation.withMouseReleaseOnFailure(release: {
+    52	            releasePoint = delivered.last ?? .zero
+    53	        }) {
+    54	            try InputSimulation.postDragSteps(points, post: { point in
+    55	                if point == points[2] {
+    56	                    throw StepFailure()
+    57	                }
+    58	            }, delivered: { delivered.append($0) })
+    59	        })
+    60	        XCTAssertEqual(delivered, [points[0], points[1]])
+    61	        XCTAssertEqual(releasePoint, points[1])
+    62	    }
+    63	
+    64	    func testDragStepsDeliverEveryPointInOrder() {
+    65	        let points = (1...5).map { CGPoint(x: CGFloat($0) * 10, y: CGFloat($0)) }
+    66	        var posted: [CGPoint] = []
+    67	        var delivered: [CGPoint] = []
+    68	        InputSimulation.postDragSteps(points, post: { posted.append($0) }, delivered: { delivered.append($0) })
+    69	        XCTAssertEqual(posted, points)
+    70	        XCTAssertEqual(delivered, points)
+    71	    }
+    72	}
+=== NEW FILE packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/SecureSnapshotRedactionTests.swift
+     1	import ApplicationServices
+     2	import XCTest
+     3	@testable import OpenComputerUseKit
+     4	
+     5	/// A password field's text never reaches a snapshot. AppKit answers "" for a secure field's value, but an app that
+     6	/// answers in clear would otherwise put the secret into the rendered tree, row text and the focused selection. The
+     7	/// batched read still carries AXValue; the prefetch-aware accessor drops it once role or subrole says secure, so the
+     8	/// guard costs no extra round trip on the batched path.
+     9	final class SecureSnapshotRedactionTests: XCTestCase {
+    10	    struct Fixture {
+    11	        let tree: FakeAccessibilityTree
+    12	        let window: AXUIElement
+    13	        let secureBySubrole: AXUIElement
+    14	        let secureByRole: AXUIElement
+    15	        let plainField: AXUIElement
+    16	        let plainSelection: AXUIElement
+    17	        let rowSecureField: AXUIElement
+    18	    }
+    19	
+    20	    static let windowBounds = CGRect(x: 0, y: 0, width: 800, height: 600)
+    21	
+    22	    static func makeFixture(batched: Bool) -> Fixture {
+    23	        let tree = FakeAccessibilityTree()
+    24	        tree.supportsMultipleAttributeReads = batched
+    25	
+    26	        let secureBySubrole = tree.node(
+    27	            kAXTextFieldRole,
+    28	            [
+    29	                kAXSubroleAttribute: kAXSecureTextFieldSubrole,
+    30	                kAXValueAttribute: "hunter2-planted",
+    31	                kAXSelectedTextAttribute: "hunter2-selected",
+    32	                kAXDescriptionAttribute: "Password",
+    33	            ],
+    34	            frame: CGRect(x: 20, y: 20, width: 200, height: 24),
+    35	            settable: [kAXValueAttribute]
+    36	        )
+    37	        let secureByRole = tree.node(
+    38	            "AXSecureTextField",
+    39	            [kAXValueAttribute: "hunter2-role", kAXSelectedTextAttribute: "hunter2-role-selected"],
+    40	            frame: CGRect(x: 20, y: 60, width: 200, height: 24),
+    41	            settable: [kAXValueAttribute]
+    42	        )
+    43	        let plainField = tree.node(
+    44	            kAXTextFieldRole,
+    45	            [kAXValueAttribute: "visible-text", kAXDescriptionAttribute: "Name"],
+    46	            frame: CGRect(x: 20, y: 100, width: 200, height: 24),
+    47	            settable: [kAXValueAttribute]
+    48	        )
+    49	        let plainSelection = tree.node(
+    50	            kAXTextFieldRole,
+    51	            [kAXValueAttribute: "plain value", kAXSelectedTextAttribute: "plain-selected"],
+    52	            frame: CGRect(x: 20, y: 140, width: 200, height: 24),
+    53	            settable: [kAXValueAttribute]
+    54	        )
+    55	
+    56	        // One visible table row whose cell holds a secure field, so the row-text walk is covered.
+    57	        let rowLabel = tree.node(kAXStaticTextRole, [kAXValueAttribute: "Account row"])
+    58	        let rowSecureField = tree.node(
+    59	            kAXTextFieldRole,
+    60	            [kAXSubroleAttribute: kAXSecureTextFieldSubrole, kAXValueAttribute: "hunter2-row"]
+    61	        )
+    62	        let cell = tree.node(kAXCellRole, children: [rowLabel, rowSecureField])
+    63	        let row = tree.node(
+    64	            kAXRowRole,
+    65	            [kAXSelectedAttribute: false],
+    66	            frame: CGRect(x: 0, y: 260, width: 600, height: 20),
+    67	            children: [cell]
+    68	        )
+    69	        let table = tree.node(
+    70	            kAXTableRole,
+    71	            [kAXRowsAttribute: [row], kAXDescriptionAttribute: "Accounts"],
+    72	            frame: CGRect(x: 0, y: 250, width: 600, height: 200),
+    73	            children: [row]
+    74	        )
+    75	
+    76	        let window = tree.node(
+    77	            kAXWindowRole,
+    78	            [kAXTitleAttribute: "Sign in", kAXSubroleAttribute: kAXStandardWindowSubrole],
+    79	            frame: windowBounds,
+    80	            children: [secureBySubrole, secureByRole, plainField, plainSelection, table]
+    81	        )
+    82	
+    83	        return Fixture(
+    84	            tree: tree,
+    85	            window: window,
+    86	            secureBySubrole: secureBySubrole,
+    87	            secureByRole: secureByRole,
+    88	            plainField: plainField,
+    89	            plainSelection: plainSelection,
+    90	            rowSecureField: rowSecureField
+    91	        )
+    92	    }
+    93	
+    94	    /// The same renderer setup the read-cost tests use, without a focused element.
+    95	    static func render(_ fixture: Fixture) -> [String] {
+    96	        fixture.tree.serving {
+    97	            var renderer = TreeRenderer(
+    98	                context: RenderContext(
+    99	                    windowBounds: windowBounds,
+   100	                    focusedElement: nil,
+   101	                    textLimit: .defaults,
+   102	                    treeLimits: .defaults
+   103	                )
+   104	            )
+   105	            renderer.render(fixture.window)
+   106	            return renderer.buffer.lines
+   107	        }
+   108	    }
+   109	
+   110	    // MARK: - Rendered tree
+   111	
+   112	    func testSecureValuesNeverRenderWithBatchedReads() {
+   113	        let lines = Self.render(Self.makeFixture(batched: true))
+   114	        let text = lines.joined(separator: "\n")
+   115	        XCTAssertTrue(text.contains("visible-text"), text)
+   116	        XCTAssertTrue(text.contains("Account row"), text)
+   117	        XCTAssertFalse(text.contains("hunter2"), text)
+   118	    }
+   119	
+   120	    func testSecureValuesNeverRenderWithSingleReads() {
+   121	        let lines = Self.render(Self.makeFixture(batched: false))
+   122	        let text = lines.joined(separator: "\n")
+   123	        XCTAssertTrue(text.contains("visible-text"), text)
+   124	        XCTAssertTrue(text.contains("Account row"), text)
+   125	        XCTAssertFalse(text.contains("hunter2"), text)
+   126	    }
+   127	
+   128	    /// On the batched path the guard reads role and subrole from the same batch that carries the value, so a secure
+   129	    /// field costs exactly what a plain field costs and never issues a single value or selected-text read.
+   130	    func testSecureFieldCostsTheSameRoundTripsAsAPlainFieldWhenBatched() {
+   131	        let fixture = Self.makeFixture(batched: true)
+   132	        _ = Self.render(fixture)
+   133	
+   134	        XCTAssertEqual(fixture.tree.calls(on: fixture.secureBySubrole), fixture.tree.calls(on: fixture.plainField))
+   135	        XCTAssertEqual(fixture.tree.callCount(.single(kAXValueAttribute), on: fixture.secureBySubrole), 0)
+   136	        XCTAssertEqual(fixture.tree.callCount(.single(kAXSelectedTextAttribute), on: fixture.secureBySubrole), 0)
+   137	    }
+   138	
+   139	    /// Accepted cost of the guard when the batch call fails: every guarded value read first reads role and subrole
+   140	    /// live. Pinned per rendered node so the fallback cost cannot grow unnoticed.
+   141	    func testFallbackRenderReadCostPerNodeIsPinned() {
+   142	        let tree = FakeAccessibilityTree()
+   143	        tree.supportsMultipleAttributeReads = false
+   144	        let settableEmptyField = tree.node(
+   145	            kAXTextFieldRole,
+   146	            [kAXDescriptionAttribute: "Empty"],
+   147	            frame: CGRect(x: 20, y: 20, width: 200, height: 24),
+   148	            settable: [kAXValueAttribute]
+   149	        )
+   150	        let settableTextField = tree.node(
+   151	            kAXTextFieldRole,
+   152	            [kAXValueAttribute: "visible-text", kAXDescriptionAttribute: "Name"],
+   153	            frame: CGRect(x: 20, y: 60, width: 200, height: 24),
+   154	            settable: [kAXValueAttribute]
+   155	        )
+   156	        let group = tree.node(
+   157	            kAXGroupRole,
+   158	            [kAXDescriptionAttribute: "Box"],
+   159	            frame: CGRect(x: 20, y: 100, width: 200, height: 24)
+   160	        )
+   161	        let window = tree.node(
+   162	            kAXWindowRole,
+   163	            [kAXTitleAttribute: "Form", kAXSubroleAttribute: kAXStandardWindowSubrole],
+   164	            frame: Self.windowBounds,
+   165	            children: [settableEmptyField, settableTextField, group]
+   166	        )
+   167	        _ = tree.serving {
+   168	            var renderer = TreeRenderer(
+   169	                context: RenderContext(
+   170	                    windowBounds: Self.windowBounds,
+   171	                    focusedElement: nil,
+   172	                    textLimit: .defaults,
+   173	                    treeLimits: .defaults
+   174	                )
+   175	            )
+   176	            renderer.render(window)
+   177	            return renderer.buffer.lines
+   178	        }
+   179	
+   180	        func guardReads(_ element: AXUIElement) -> [Int] {
+   181	            [
+   182	                tree.callCount(.single(kAXRoleAttribute), on: element),
+   183	                tree.callCount(.single(kAXSubroleAttribute), on: element),
+   184	                tree.callCount(.single(kAXValueAttribute), on: element),
+   185	            ]
+   186	        }
+   187	        // Each live AXValue read is preceded by one live role read and one live subrole read for the secure check,
+   188	        // so the guard adds two single reads per AXValue read. A node without a string value reads AXValue twice
+   189	        // (string attempt, then number attempt): 4 extra reads. A settable node adds the value-type read: a settable
+   190	        // field without a value reads AXValue 3 times (6 extra), one with a string value twice (4 extra).
+   191	        // Columns: single AXRole reads, single AXSubrole reads, single AXValue reads.
+   192	        XCTAssertEqual(guardReads(settableEmptyField), [5, 5, 3])
+   193	        XCTAssertEqual(guardReads(settableTextField), [4, 4, 2])
+   194	        XCTAssertEqual(guardReads(group), [4, 3, 2])
+   195	    }
+   196	
+   197	    // MARK: - Focused selection
+   198	
+   199	    /// One `copySelectedText` call, with the counts reset first, so the call log is that call's alone.
+   200	    private func selectedText(of element: AXUIElement, in fixture: Fixture) -> (text: String?, calls: [FakeAccessibilityTree.Call: Int]) {
+   201	        fixture.tree.resetCounts()
+   202	        let text = fixture.tree.serving { copySelectedText(element) }
+   203	        return (text, fixture.tree.calls(on: element))
+   204	    }
+   205	
+   206	    /// Batched: role, subrole and the selected text come back in one round trip, and the secure guard drops the text
+   207	    /// without another read.
+   208	    func testSelectedTextOfASecureFieldIsDroppedInOneBatchedRead() {
+   209	        let fixture = Self.makeFixture(batched: true)
+   210	        for element in [fixture.secureBySubrole, fixture.secureByRole] {
+   211	            let read = selectedText(of: element, in: fixture)
+   212	            XCTAssertNil(read.text)
+   213	            XCTAssertEqual(read.calls, [.multiple: 1])
+   214	            XCTAssertEqual(fixture.tree.callCount(.single(kAXSelectedTextAttribute), on: element), 0)
+   215	        }
+   216	
+   217	        let plain = selectedText(of: fixture.plainSelection, in: fixture)
+   218	        XCTAssertEqual(plain.text, "plain-selected")
+   219	        XCTAssertEqual(plain.calls, [.multiple: 1])
+   220	    }
+   221	
+   222	    /// Single reads, after the batch call fails: no selected-text read is ever issued for a secure field.
+   223	    func testSelectedTextOfASecureFieldIsNeverReadWhenTheBatchFails() {
+   224	        let fixture = Self.makeFixture(batched: false)
+   225	        for element in [fixture.secureBySubrole, fixture.secureByRole] {
+   226	            let read = selectedText(of: element, in: fixture)
+   227	            XCTAssertNil(read.text)
+   228	            XCTAssertEqual(fixture.tree.callCount(.single(kAXSelectedTextAttribute), on: element), 0)
+   229	        }
+   230	    }
+   231	
+   232	    /// Accepted cost of the guard when the batch call fails: a plain field's selected text needs its role and subrole
+   233	    /// read live first, two single reads more than the one selected-text read.
+   234	    func testSelectedTextOfAPlainFieldCostsTwoExtraSingleReadsWhenTheBatchFails() {
+   235	        let fixture = Self.makeFixture(batched: false)
+   236	        let guardReadsWhenTheBatchFails: [FakeAccessibilityTree.Call: Int] = [
+   237	            .single(kAXRoleAttribute): 1,
+   238	            .single(kAXSubroleAttribute): 1,
+   239	        ]
+   240	        var expected = guardReadsWhenTheBatchFails
+   241	        expected[.multiple] = 1
+   242	        expected[.single(kAXSelectedTextAttribute)] = 1
+   243	
+   244	        let plain = selectedText(of: fixture.plainSelection, in: fixture)
+   245	        XCTAssertEqual(plain.text, "plain-selected")
+   246	        XCTAssertEqual(plain.calls, expected)
+   247	    }
+   248	}
+=== NEW FILE packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/SecureTextFieldTests.swift
+     1	import ApplicationServices
+     2	import XCTest
+     3	@testable import OpenComputerUseKit
+     4	
+     5	/// Pins which elements count as password fields and which attributes count as their secret text.
+     6	final class SecureTextFieldTests: XCTestCase {
+     7	    func testSecureSubroleAloneIsSecure() {
+     8	        XCTAssertTrue(isSecureTextElement(role: nil, subrole: kAXSecureTextFieldSubrole as String))
+     9	    }
+    10	
+    11	    func testSecureRoleAloneIsSecure() {
+    12	        XCTAssertTrue(isSecureTextElement(role: "AXSecureTextField", subrole: nil))
+    13	    }
+    14	
+    15	    func testSecureRoleAndSubroleTogetherAreSecure() {
+    16	        XCTAssertTrue(isSecureTextElement(role: "AXSecureTextField", subrole: kAXSecureTextFieldSubrole as String))
+    17	        XCTAssertTrue(
+    18	            isSecureTextElement(role: kAXTextFieldRole as String, subrole: kAXSecureTextFieldSubrole as String)
+    19	        )
+    20	    }
+    21	
+    22	    func testSearchFieldIsNotSecure() {
+    23	        XCTAssertFalse(isSecureTextElement(role: kAXTextFieldRole as String, subrole: kAXSearchFieldSubrole as String))
+    24	        XCTAssertFalse(isSecureTextElement(role: kAXTextFieldRole as String, subrole: nil))
+    25	    }
+    26	
+    27	    /// Known limit: when neither role nor subrole can be read, the element is not treated as secure.
+    28	    func testUnreadableRoleAndSubroleFailOpenAsNotSecure() {
+    29	        XCTAssertFalse(isSecureTextElement(role: nil, subrole: nil))
+    30	    }
+    31	
+    32	    func testOnlyValueAndSelectedTextAreSecretAttributes() {
+    33	        XCTAssertTrue(isSecretTextAttribute(kAXValueAttribute as String))
+    34	        XCTAssertTrue(isSecretTextAttribute(kAXSelectedTextAttribute as String))
+    35	        XCTAssertFalse(isSecretTextAttribute(kAXTitleAttribute as String))
+    36	        XCTAssertFalse(isSecretTextAttribute(kAXRoleAttribute as String))
+    37	        XCTAssertFalse(isSecretTextAttribute(kAXSubroleAttribute as String))
+    38	        XCTAssertFalse(isSecretTextAttribute(kAXSelectedTextRangeAttribute as String))
+    39	    }
+    40	}
+=== NEW FILE packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextReplacementTests.swift
+     1	import ApplicationServices
+     2	import XCTest
+     3	@testable import OpenComputerUseKit
+     4	
+     5	/// Pins how typed text replaces the selection in UTF-16 units, the units accessibility ranges use, and checks the
+     6	/// splice against a brute-force reference over many small inputs and one large one.
+     7	final class TypedTextReplacementTests: XCTestCase {
+     8	    func testReplacementKeepsUTF16SelectionAndCaret() throws {
+     9	        let replaced = try XCTUnwrap(
+    10	            typedTextReplacement(value: "a\u{1F642}be\u{301}", selection: CFRange(location: 1, length: 2), text: "X\u{1F680}")
+    11	        )
+    12	        XCTAssertEqual(replaced.value, "aX\u{1F680}be\u{301}")
+    13	        XCTAssertEqual(replaced.caret, 4)
+    14	        XCTAssertEqual(typedTextReplacement(value: "e\u{301}", selection: CFRange(location: 1, length: 1), text: "X")?.value, "eX")
+    15	        XCTAssertEqual(typedTextReplacement(value: "  ", selection: CFRange(location: 0, length: 0), text: "X")?.value, "X  ")
+    16	        XCTAssertEqual(typedTextReplacement(value: "abc", selection: CFRange(location: 1, length: 0), text: "X")?.value, "aXbc")
+    17	        XCTAssertEqual(typedTextReplacement(value: "abc", selection: CFRange(location: 3, length: 0), text: "X")?.caret, 4)
+    18	        XCTAssertEqual(typedTextReplacement(value: "abc", selection: CFRange(location: 0, length: 3), text: "X")?.value, "X")
+    19	        XCTAssertEqual(typedTextReplacement(value: "", selection: CFRange(location: 0, length: 0), text: "X")?.value, "X")
+    20	    }
+    21	
+    22	    func testReplacementRejectsInvalidSelection() {
+    23	        let ranges = [
+    24	            CFRange(location: -1, length: 0), CFRange(location: 4, length: 0),
+    25	            CFRange(location: 2, length: 2), CFRange(location: 0, length: -1),
+    26	            CFRange(location: 1, length: Int.max), CFRange(location: 1, length: 1),
+    27	        ]
+    28	        for range in ranges {
+    29	            XCTAssertNil(
+    30	                typedTextReplacement(value: "\u{1F642}x", selection: range, text: "X"),
+    31	                "location \(range.location) length \(range.length)"
+    32	            )
+    33	        }
+    34	    }
+    35	
+    36	    // MARK: - Differential check against a brute-force reference
+    37	
+    38	    /// Splices UTF-16 arrays directly. Rejects an out-of-bounds range and a start or end between a high and a low
+    39	    /// surrogate.
+    40	    private func reference(value: String, selection: CFRange, text: String) -> (value: String, caret: Int)? {
+    41	        let units = Array(value.utf16)
+    42	        let location = selection.location
+    43	        let length = selection.length
+    44	        guard location >= 0, length >= 0, location <= units.count, length <= units.count - location else {
+    45	            return nil
+    46	        }
+    47	        func isBetweenSurrogates(_ offset: Int) -> Bool {
+    48	            guard offset > 0, offset < units.count else {
+    49	                return false
+    50	            }
+    51	            return UTF16.isLeadSurrogate(units[offset - 1]) && UTF16.isTrailSurrogate(units[offset])
+    52	        }
+    53	        guard !isBetweenSurrogates(location), !isBetweenSurrogates(location + length) else {
+    54	            return nil
+    55	        }
+    56	        let inserted = Array(text.utf16)
+    57	        let spliced = Array(units[..<location]) + inserted + Array(units[(location + length)...])
+    58	        return (String(decoding: spliced, as: UTF16.self), location + inserted.count)
+    59	    }
+    60	
+    61	    /// A fixed-seed linear congruential generator, so a failing input reproduces.
+    62	    private struct SeededGenerator {
+    63	        var state: UInt64
+    64	
+    65	        mutating func next(below bound: Int) -> Int {
+    66	            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+    67	            return Int((state >> 33) % UInt64(bound))
+    68	        }
+    69	    }
+    70	
+    71	    private static let pieces: [String] = [
+    72	        "a", "Z", " ", "\u{1F642}", "\u{1D538}", "e\u{301}",
+    73	        // Swift strings cannot hold a lone surrogate: decoding one gives U+FFFD, a single BMP unit.
+    74	        String(decoding: [0xD83D] as [UInt16], as: UTF16.self),
+    75	    ]
+    76	
+    77	    private func randomString(_ generator: inout SeededGenerator) -> String {
+    78	        var units: [UInt16] = []
+    79	        let target = generator.next(below: 9)
+    80	        while units.count < target {
+    81	            let piece = Array(Self.pieces[generator.next(below: Self.pieces.count)].utf16)
+    82	            if units.count + piece.count > 8 {
+    83	                break
+    84	            }
+    85	            units += piece
+    86	        }
+    87	        return String(decoding: units, as: UTF16.self)
+    88	    }
+    89	
+    90	    private func assertAgrees(value: String, selection: CFRange, text: String, file: StaticString = #filePath, line: UInt = #line) {
+    91	        let actual = typedTextReplacement(value: value, selection: selection, text: text)
+    92	        let expected = reference(value: value, selection: selection, text: text)
+    93	        let context = "value \(Array(value.utf16)) location \(selection.location) length \(selection.length)"
+    94	        XCTAssertEqual(actual == nil, expected == nil, context, file: file, line: line)
+    95	        if let actual, let expected {
+    96	            XCTAssertEqual(Array(actual.value.utf16), Array(expected.value.utf16), context, file: file, line: line)
+    97	            XCTAssertEqual(actual.caret, expected.caret, context, file: file, line: line)
+    98	        }
+    99	    }
+   100	
+   101	    func testSmallInputsAgreeWithTheReference() {
+   102	        var generator = SeededGenerator(state: 0x5EED_1234)
+   103	        let texts = ["X", "\u{1F680}", ""]
+   104	        for round in 0..<500 {
+   105	            let value = randomString(&generator)
+   106	            let count = value.utf16.count
+   107	            let text = texts[round % texts.count]
+   108	            for location in -1...(count + 1) {
+   109	                for length in -1...(count + 1) {
+   110	                    assertAgrees(value: value, selection: CFRange(location: location, length: length), text: text)
+   111	                }
+   112	            }
+   113	        }
+   114	    }
+   115	
+   116	    func testLargeInputAgreesWithTheReferenceQuickly() {
+   117	        // Seven UTF-16 units per block; the range starts and ends on block boundaries, so it splits no surrogate pair.
+   118	        let value = String(repeating: "ab\u{1F642}e\u{301}c", count: 100_000 / 7) + "abcde"
+   119	        XCTAssertEqual(value.utf16.count, 100_000)
+   120	        let selection = CFRange(location: 50_001, length: 700)
+   121	        let start = Date()
+   122	        let actual = typedTextReplacement(value: value, selection: selection, text: "X\u{1F680}")
+   123	        let elapsed = Date().timeIntervalSince(start)
+   124	        XCTAssertLessThan(elapsed, 1.0)
+   125	        assertAgrees(value: value, selection: selection, text: "X\u{1F680}")
+   126	        XCTAssertNotNil(actual)
+   127	    }
+   128	}
+=== NEW FILE packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift
+     1	import ApplicationServices
+     2	import XCTest
+     3	@testable import OpenComputerUseKit
+     4	
+     5	/// Pins the order of reads, checks and writes in the accessibility text write. It returns false only when nothing
+     6	/// was written, so the caller may still post keys; once a write was attempted, any failure or unverifiable result
+     7	/// throws and nothing is sent again.
+     8	final class TypedTextWriteSequenceTests: XCTestCase {
+     9	    private final class FakeElement {
+    10	        var log: [String] = []
+    11	        var debugLines: [String] = []
+    12	        var selectedTextSettable = false
+    13	        var valueSettable = true
+    14	        var selectionSettable = true
+    15	        var values: [String?] = []
+    16	        var selections: [CFRange?] = []
+    17	        var focusAnswers: [Bool] = []
+    18	        var selectedTextResult: AXError = .success
+    19	        var valueResult: AXError = .success
+    20	        var selectionResult: AXError = .success
+    21	        var spliceBase: (String) -> String = { $0 }
+    22	
+    23	        var writes: [String] {
+    24	            log.filter { $0.hasPrefix("write") }
+    25	        }
+    26	
+    27	        var bindings: TypedTextWriteBindings {
+    28	            TypedTextWriteBindings(
+    29	                isSelectedTextSettable: { [self] in
+    30	                    log.append("isSelectedTextSettable")
+    31	                    return selectedTextSettable
+    32	                },
+    33	                isValueSettable: { [self] in
+    34	                    log.append("isValueSettable")
+    35	                    return valueSettable
+    36	                },
+    37	                isSelectionSettable: { [self] in
+    38	                    log.append("isSelectionSettable")
+    39	                    return selectionSettable
+    40	                },
+    41	                readValue: { [self] in
+    42	                    log.append("readValue")
+    43	                    return values.isEmpty ? nil : values.removeFirst()
+    44	                },
+    45	                readSelection: { [self] in
+    46	                    log.append("readSelection")
+    47	                    return selections.isEmpty ? nil : selections.removeFirst()
+    48	                },
+    49	                spliceBase: { [self] original in
+    50	                    log.append("spliceBase")
+    51	                    return spliceBase(original)
+    52	                },
+    53	                isStillFocused: { [self] in
+    54	                    log.append("isStillFocused")
+    55	                    return focusAnswers.isEmpty ? true : focusAnswers.removeFirst()
+    56	                },
+    57	                writeSelectedText: { [self] text in
+    58	                    log.append("writeSelectedText(\(text))")
+    59	                    return selectedTextResult
+    60	                },
+    61	                writeValue: { [self] value in
+    62	                    log.append("writeValue(\(value))")
+    63	                    return valueResult
+    64	                },
+    65	                writeSelection: { [self] range in
+    66	                    log.append("writeSelection(\(range.location),\(range.length))")
+    67	                    return selectionResult
+    68	                },
+    69	                log: { [self] line in debugLines.append(line) }
+    70	            )
+    71	        }
+    72	
+    73	        /// The value path for "hello world" with "world" selected, typing "X".
+    74	        static func valuePath() -> FakeElement {
+    75	            let element = FakeElement()
+    76	            element.values = ["hello world", "hello world", "hello X"]
+    77	            element.selections = [CFRange(location: 6, length: 5), CFRange(location: 6, length: 5), CFRange(location: 7, length: 0)]
+    78	            return element
+    79	        }
+    80	    }
+    81	
+    82	    private func write(_ text: String, isSecure: Bool = false, on element: FakeElement) throws -> Bool {
+    83	        try writeTypedTextThroughAccessibility(text, isSecure: isSecure, bindings: element.bindings)
+    84	    }
+    85	
+    86	    private func assertThrows(
+    87	        _ expression: @autoclosure () throws -> Bool,
+    88	        containing fragment: String,
+    89	        file: StaticString = #filePath,
+    90	        line: UInt = #line
+    91	    ) {
+    92	        XCTAssertThrowsError(try expression(), file: file, line: line) { error in
+    93	            let message = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+    94	            XCTAssertTrue(message.contains(fragment), message, file: file, line: line)
+    95	            XCTAssertTrue(
+    96	                message.hasSuffix("Read the current text before retrying.")
+    97	                    || message.hasSuffix("Read the app state and try again."),
+    98	                message,
+    99	                file: file,
+   100	                line: line
+   101	            )
+   102	        }
+   103	    }
+   104	
+   105	    func testSecureFieldReadsAndWritesNothing() throws {
+   106	        let element = FakeElement.valuePath()
+   107	        element.selectedTextSettable = true
+   108	        XCTAssertFalse(try write("X", isSecure: true, on: element))
+   109	        XCTAssertEqual(element.log, [])
+   110	    }
+   111	
+   112	    func testSettableSelectedTextIsWrittenOnce() throws {
+   113	        let element = FakeElement.valuePath()
+   114	        element.selectedTextSettable = true
+   115	        XCTAssertTrue(try write("X", on: element))
+   116	        XCTAssertEqual(element.writes, ["writeSelectedText(X)"])
+   117	    }
+   118	
+   119	    func testRefusedSelectedTextWriteThrowsAndIsNeverResentAsKeys() throws {
+   120	        let element = FakeElement.valuePath()
+   121	        element.selectedTextSettable = true
+   122	        element.selectedTextResult = .cannotComplete
+   123	        assertThrows(try write("X", on: element), containing: "Read the current text before retrying")
+   124	        XCTAssertEqual(element.writes, ["writeSelectedText(X)"])
+   125	
+   126	        let delivered = FakeElement.valuePath()
+   127	        delivered.selectedTextSettable = true
+   128	        delivered.selectedTextResult = .cannotComplete
+   129	        var postKeysCalls = 0
+   130	        XCTAssertThrowsError(
+   131	            try deliverTypedText(
+   132	                focus: TypeTextFocus(isValueSettable: true, acceptsKeyboardText: true),
+   133	                appName: "Notes",
+   134	                setValue: { try self.write("X", on: delivered) },
+   135	                postKeys: { postKeysCalls += 1 }
+   136	            )
+   137	        )
+   138	        XCTAssertEqual(postKeysCalls, 0)
+   139	        XCTAssertEqual(delivered.writes, ["writeSelectedText(X)"])
+   140	    }
+   141	
+   142	    func testSelectedTextWriteRefusesWhenFocusMoved() throws {
+   143	        let element = FakeElement.valuePath()
+   144	        element.selectedTextSettable = true
+   145	        element.focusAnswers = [false]
+   146	        assertThrows(try write("X", on: element), containing: "focus changed")
+   147	        XCTAssertEqual(element.writes, [])
+   148	    }
+   149	
+   150	    func testValuePathReplacesTheSelectionAndPlacesTheCaretAfterTheText() throws {
+   151	        let element = FakeElement.valuePath()
+   152	        XCTAssertTrue(try write("X", on: element))
+   153	        XCTAssertEqual(element.writes, ["writeValue(hello X)", "writeSelection(7,0)"])
+   154	        XCTAssertEqual(
+   155	            element.log,
+   156	            [
+   157	                "isSelectedTextSettable",
+   158	                "isValueSettable", "isSelectionSettable", "readValue", "readSelection",
+   159	                "spliceBase",
+   160	                "readValue", "readSelection",
+   161	                "isStillFocused", "writeValue(hello X)",
+   162	                "isStillFocused", "readValue",
+   163	                "writeSelection(7,0)", "readSelection",
+   164	            ]
+   165	        )
+   166	    }
+   167	
+   168	    func testMissingCapabilityOrUnreadableStateWritesNothing() throws {
+   169	        let notValueSettable = FakeElement.valuePath()
+   170	        notValueSettable.valueSettable = false
+   171	        let notRangeSettable = FakeElement.valuePath()
+   172	        notRangeSettable.selectionSettable = false
+   173	        let unreadableValue = FakeElement.valuePath()
+   174	        unreadableValue.values = []
+   175	        let unreadableSelection = FakeElement.valuePath()
+   176	        unreadableSelection.selections = []
+   177	
+   178	        for (name, element) in [
+   179	            ("value not settable", notValueSettable),
+   180	            ("range not settable", notRangeSettable),
+   181	            ("value unreadable", unreadableValue),
+   182	            ("selection unreadable", unreadableSelection),
+   183	        ] {
+   184	            XCTAssertFalse(try write("X", on: element), name)
+   185	            XCTAssertEqual(element.writes, [], name)
+   186	            XCTAssertEqual(element.debugLines.count, 1, name)
+   187	        }
+   188	    }
+   189	
+   190	    func testOutOfBoundsSelectionWritesNothing() throws {
+   191	        let element = FakeElement.valuePath()
+   192	        element.selections = [CFRange(location: 9, length: 5)]
+   193	        XCTAssertFalse(try write("X", on: element))
+   194	        XCTAssertEqual(element.writes, [])
+   195	    }
+   196	
+   197	    func testTextOrSelectionChangedBeforeWritingThrows() throws {
+   198	        let valueChanged = FakeElement.valuePath()
+   199	        valueChanged.values = ["hello world", "hello world!"]
+   200	        assertThrows(try write("X", on: valueChanged), containing: "text or selection changed")
+   201	        XCTAssertEqual(valueChanged.writes, [])
+   202	
+   203	        let selectionChanged = FakeElement.valuePath()
+   204	        selectionChanged.selections = [CFRange(location: 6, length: 5), CFRange(location: 0, length: 0)]
+   205	        assertThrows(try write("X", on: selectionChanged), containing: "text or selection changed")
+   206	        XCTAssertEqual(selectionChanged.writes, [])
+   207	    }
+   208	
+   209	    func testFailedValueWriteThrowsAndLeavesTheCaret() throws {
+   210	        let element = FakeElement.valuePath()
+   211	        element.valueResult = .failure
+   212	        assertThrows(try write("X", on: element), containing: "Read the current text before retrying")
+   213	        XCTAssertEqual(element.writes, ["writeValue(hello X)"])
+   214	    }
+   215	
+   216	    func testValueChangedAfterWritingThrowsAndLeavesTheCaret() throws {
+   217	        let element = FakeElement.valuePath()
+   218	        element.values = ["hello world", "hello world", "hello Xy"]
+   219	        assertThrows(try write("X", on: element), containing: "value changed after writing")
+   220	        XCTAssertEqual(element.writes, ["writeValue(hello X)"])
+   221	    }
+   222	
+   223	    func testCaretThatCannotBeRestoredThrows() throws {
+   224	        let refused = FakeElement.valuePath()
+   225	        refused.selectionResult = .failure
+   226	        assertThrows(try write("X", on: refused), containing: "could not restore the caret")
+   227	        XCTAssertEqual(refused.writes, ["writeValue(hello X)", "writeSelection(7,0)"])
+   228	
+   229	        let moved = FakeElement.valuePath()
+   230	        moved.selections = [CFRange(location: 6, length: 5), CFRange(location: 6, length: 5), CFRange(location: 0, length: 0)]
+   231	        assertThrows(try write("X", on: moved), containing: "could not restore the caret")
+   232	        XCTAssertEqual(moved.writes, ["writeValue(hello X)", "writeSelection(7,0)"])
+   233	    }
+   234	
+   235	    func testPlaceholderValueIsReplacedNotSpliced() throws {
+   236	        let element = FakeElement()
+   237	        element.values = ["Search", "Search", "X"]
+   238	        element.selections = [CFRange(location: 0, length: 0), CFRange(location: 0, length: 0), CFRange(location: 1, length: 0)]
+   239	        element.spliceBase = { $0 == "Search" ? "" : $0 }
+   240	        XCTAssertTrue(try write("X", on: element))
+   241	        XCTAssertEqual(element.writes, ["writeValue(X)", "writeSelection(1,0)"])
+   242	    }
+   243	
+   244	    func testFocusLostAfterWritingThrowsAndLeavesTheCaret() throws {
+   245	        let element = FakeElement.valuePath()
+   246	        element.focusAnswers = [true, false]
+   247	        assertThrows(try write("X", on: element), containing: "focus changed")
+   248	        XCTAssertEqual(element.writes, ["writeValue(hello X)"])
+   249	    }
+   250	
+   251	    func testDebugLogCarriesOnlyBooleans() throws {
+   252	        let element = FakeElement.valuePath()
+   253	        XCTAssertTrue(try write("X", on: element))
+   254	        XCTAssertEqual(element.debugLines.count, 1)
+   255	        for line in element.debugLines {
+   256	            XCTAssertFalse(line.contains("hello"), line)
+   257	            XCTAssertFalse(line.contains("world"), line)
+   258	            XCTAssertTrue(line.contains("value_writable=true"), line)
+   259	            XCTAssertTrue(line.contains("range_writable=true"), line)
+   260	            XCTAssertTrue(line.contains("value_readable=true"), line)
+   261	            XCTAssertTrue(line.contains("selection_readable=true"), line)
+   262	        }
+   263	    }
+   264	}

@@ -1,0 +1,264 @@
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index 0dabecf6..4c5c4f74 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -235,3 +235,5 @@ Windows Chromium/Electron 的危险 TextPattern 选区读取在调用前跳过
+ Linux 会话发现排除沙盒进程，不再导入其他进程的 AT_SPI_BUS_ADDRESS；显式调用者值保留，默认使用 libatspi 的会话总线查询。见 [会话发现](linux-session-discovery.md)。
+ 
+ macOS 快照元素动作在输入前核对原 AX 引用的 role/subrole、名称和 identifier；静态文字和弹出按钮额外核对值。身份变化、引用失效或读取失败要求重新观察，不搜索同名替代对象。普通输入值和勾选状态不作为身份；当前 role/subrole 确认后才按需读值，密码字段不读值。真实回归入口：`scripts/tests/macos-element-identity-smoke.mjs`。
++
++macOS 以元素索引点击或执行次要动作前，会重读 `AXEnabled`；明确禁用的普通控件拒绝输入。菜单项保留原行为，因为关闭的菜单可能暴露过期的启用状态。真实 AppKit 回归入口为 `scripts/tests/macos-disabled-control-smoke.mjs`。
+diff --git a/docs/exec-plans/active/20261113-pr-reliability-batch.md b/docs/exec-plans/active/20261113-pr-reliability-batch.md
+index e29a45ea..ad0e3b4b 100644
+--- a/docs/exec-plans/active/20261113-pr-reliability-batch.md
++++ b/docs/exec-plans/active/20261113-pr-reliability-batch.md
+@@ -7,8 +7,8 @@
+ ## 进度
+ 
+ - [x] #174（已合并，Windows 真实挂起 / 恢复与完整 CI 通过）：真实挂起窗口拒绝输入、恢复后无迟到事件；区分无响应与探测失败。
+-- [ ] #175：真实 Toggle/Selection/Expand 控件状态验证，部分滚动不重复投递。
+-- [ ] #182：禁用控件与重新启用的真实 AppKit 测试，检查菜单例外。
++- [x] #175（已合并，真实 WPF 与 Windows 全套 CI 通过）：真实 Toggle/Selection/Expand 控件状态验证，部分滚动不重复投递。
++- [x] #182（代码审查、Swift 全套及基础 CI 通过；真实 MCP 回归被本机 Locked Use 服务阻断，详见 history）：禁用控件与重新启用的真实 AppKit 测试，检查菜单例外。
+ - [ ] #172：真实不同完整性级别进程；评估读不到权限时的策略。
+ - [ ] #176：真实多窗口、模态窗口与宿主窗口归属，保留身份检查。
+ 
+diff --git a/docs/histories/2026-11/20261108-2215-refuse-disabled-press.md b/docs/histories/2026-11/20261108-2215-refuse-disabled-press.md
+new file mode 100644
+index 00000000..a8e8f7cd
+--- /dev/null
++++ b/docs/histories/2026-11/20261108-2215-refuse-disabled-press.md
+@@ -0,0 +1,31 @@
++## [2026-11-08 22:15] | Task: 拒绝按下禁用的控件
++
++### 🤖 Execution Context
++* **Agent ID**: `claude-code`
++* **Base Model**: `claude-opus-5-5`
++* **Runtime**: `Claude Code CLI`
++
++### 📥 User Query
++> AppKit 对禁用按钮的 AXPress 回 success，点击看起来送达了，其实什么都没发生。按之前先读 AXEnabled，禁用就明确报错。
++
++### 🛠 Changes Overview
++**Scope:** `OpenComputerUseKit`
++
++**Key Actions:**
++- **[click / perform_secondary_action]**：用 element_index 指定的控件在发出任何输入前读一次 AXEnabled；为 false 时报错「element N is disabled, so nothing was sent」。
++- **[菜单项例外]**：AXMenuItem / AXMenuBarItem 放行：菜单关着时，菜单项的 AXEnabled 停留在上次打开时的状态，交给 app 自己决定。
++- **[测试]**：`disabledControlRefusal` 的单元测试。
++
++### 🧠 Design Intent (Why)
++快照里已经把控件标成 `disabled`，但动作路径不看。main 上对禁用的 NSButton 点击、对禁用的 NSSlider 做 Increment，都返回成功，按钮动作没有执行、滑块值没变。人点禁用控件不会有任何效果，所以这里在发出输入前拒绝，而不是报告成功。读的是当前的 AXEnabled，不是快照里的旧值。
++
++### 📁 Files Modified
++- `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift`
++- `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/OpenComputerUseKitTests.swift`
++
++### Maintainer review — 2026-11-13
++
++- 同步最新 main，保留菜单项例外与未知 AXEnabled 的兼容行为；身份检查仍在读取实时启用状态之前完成。
++- 新增 `scripts/tests/macos-disabled-control-smoke.mjs` 和独立 AppKit fixture，覆盖禁用按钮 / 滑块、观察后重新启用，以及观察后禁用。支持 `--baseline` 对照。
++- 本机尝试真实 MCP 测试时，基线在首次观察即被已有 Locked Use 服务拒绝（`peerUnavailable(57)`），尚未到达目标动作。这不构成真实 GUI 回归通过的证据；没有修改本机服务或权限来绕过。
++- 修复版本也在首次观察遇到同一服务连接问题（connection reset）；Swift 全套 482 项、跳过 10 项、零失败，基础 CI 通过。新 GUI 脚本已提交供正常桌面环境复测，不能视作本机已通过。
+diff --git a/docs/releases/feature-release-notes.md b/docs/releases/feature-release-notes.md
+index 8d1351e6..5a31264e 100644
+--- a/docs/releases/feature-release-notes.md
++++ b/docs/releases/feature-release-notes.md
+@@ -4,6 +4,7 @@
+ 
+ | 日期 | 功能域 | 用户价值 | 变更摘要 |
+ | --- | --- | --- | --- |
++| 2026-11-08 | macOS 禁用控件 | 点击或对禁用控件执行动作时明确报错，不再报告一个什么都没发生的成功。 | click / perform_secondary_action 在输入前读当前 AXEnabled，为 false 时拒绝；菜单项放行。 |
+ | 2026-11-08 | Windows 状态类动作验证 | 复选框、单选按钮、列表项、展开 / 折叠被控件忽略时不再误报成功；滚动不会因为中途被拒绝而多滚一遍。 | Toggle / Select / Expand / Collapse 发送一次后回读状态（0.6 秒），失败提示先观察再重试；ScrollPattern 调用抛错后停止，不再回退滚轮。补 `windows-pattern-readback.test.ps1` 并接入 Windows CI。见 [说明](../set-value-verification.md)。 |
+ | 2026-11-08 | Windows 无响应窗口 | app 卡住时约 2 s 内明确报告“无响应”，不再每次调用等满 30 s 后返回笼统的超时。 | UI Automation 读取和动作前用 `IsHungAppWindow` 与 `SendMessageTimeout(WM_NULL)` 探测两次；动作在发送前拒绝，避免输入在 app 恢复后才落下。补 `windows-hung-window.test.ps1` 并接入 Windows CI。 |
+ | 2026-11-07 | Windows 控制台窗口 | MCP 服务没有控制台时，每次 Windows 工具调用不再弹出 PowerShell 控制台窗口并抢走前台焦点。 | `powershell.exe` 以 `CREATE_NO_WINDOW` 启动，标准输出管道和 JSON 协议不变；非 Windows 构建为空操作。 |
+diff --git a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift
+index b41e6897..22571f23 100644
+--- a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift
++++ b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift
+@@ -562,6 +562,16 @@ func performClickActionSequence(action: String, repeatCount: Int,
+     return true
+ }
+ 
++/// The refusal for an element-index press on a control that says it is disabled, or nil to go ahead. AppKit answers
++/// AXPress on a disabled NSButton with success and runs nothing, so without this the click reads as delivered. A
++/// menu item is let through: a closed menu reports its items as they were when it last opened, and the app decides.
++func disabledControlRefusal(enabled: Bool?, role: String?, elementIndex: String) -> String? {
++    guard enabled == false, role != kAXMenuItemRole as String, role != kAXMenuBarItemRole as String else {
++        return nil
++    }
++    return "element \(elementIndex) is disabled, so nothing was sent. Wait for it to be enabled, or act on another element."
++}
++
+ func canUseActivationOnlyClickFallback(role: String?) -> Bool {
+     guard let role else {
+         return false
+@@ -787,6 +797,7 @@ public final class ComputerUseService {
+ 
+         if let elementIndex {
+             let record = try lookupElement(snapshot: snapshot, index: elementIndex)
++            try refuseDisabledControl(record, elementIndex: elementIndex)
+             guard let windowPoint = clickPoint(for: record, snapshot: snapshot) else {
+                 throw ComputerUseError.stateUnavailable("element \(elementIndex) has no clickable frame")
+             }
+@@ -936,6 +947,7 @@ public final class ComputerUseService {
+         guard let element = record.element else {
+             throw ComputerUseError.stateUnavailable("element \(elementIndex) has no backing accessibility object")
+         }
++        try refuseDisabledControl(record, elementIndex: elementIndex)
+ 
+         try requireUsableComputerUseSession()
+         let result = AXUIElementPerformAction(element, rawAction as CFString)
+@@ -1411,6 +1423,16 @@ public final class ComputerUseService {
+         return record
+     }
+ 
++    /// Reads AXEnabled now, not from the snapshot: the control may have changed since the read.
++    private func refuseDisabledControl(_ record: ElementRecord, elementIndex: String) throws {
++        guard let element = record.element else { return }
++        var enabled: CFTypeRef?
++        _ = AXUIElementCopyAttributeValue(element, kAXEnabledAttribute as CFString, &enabled)
++        if let refusal = disabledControlRefusal(enabled: enabled as? Bool, role: record.role, elementIndex: elementIndex) {
++            throw ComputerUseError.message(refusal)
++        }
++    }
++
+     func matchingAction(requested: String, record: ElementRecord) -> String? {
+         if let exact = record.rawActions.first(where: { $0.caseInsensitiveCompare(requested) == .orderedSame }) {
+             return exact
+diff --git a/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/OpenComputerUseKitTests.swift b/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/OpenComputerUseKitTests.swift
+index 280a39d5..2446d9ee 100644
+--- a/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/OpenComputerUseKitTests.swift
++++ b/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/OpenComputerUseKitTests.swift
+@@ -2226,6 +2226,19 @@ final class OpenComputerUseKitTests: XCTestCase {
+         }
+     }
+ 
++    func testPressOnADisabledControlIsRefusedBeforeInput() {
++        XCTAssertEqual(
++            disabledControlRefusal(enabled: false, role: kAXButtonRole as String, elementIndex: "3"),
++            "element 3 is disabled, so nothing was sent. Wait for it to be enabled, or act on another element."
++        )
++        XCTAssertNil(disabledControlRefusal(enabled: true, role: kAXButtonRole as String, elementIndex: "3"))
++        // A window or group without AXEnabled is not refused.
++        XCTAssertNil(disabledControlRefusal(enabled: nil, role: kAXWindowRole as String, elementIndex: "0"))
++        // A closed menu reports its items as they were when it last opened.
++        XCTAssertNil(disabledControlRefusal(enabled: false, role: kAXMenuItemRole as String, elementIndex: "9"))
++        XCTAssertNil(disabledControlRefusal(enabled: false, role: kAXMenuBarItemRole as String, elementIndex: "8"))
++    }
++
+     func testMakeVisualCursorTargetUsesWindowRelativeElementCenter() {
+         let screenMappings = [
+             VisualCursorScreenMapping(
+diff --git a/scripts/tests/fixtures/MacOSDisabledFixture.swift b/scripts/tests/fixtures/MacOSDisabledFixture.swift
+new file mode 100644
+index 00000000..742b0dee
+--- /dev/null
++++ b/scripts/tests/fixtures/MacOSDisabledFixture.swift
+@@ -0,0 +1,35 @@
++import AppKit
++
++final class DisabledController: NSObject {
++    let root = URL(fileURLWithPath: CommandLine.arguments[1])
++    let window = NSWindow(contentRect: NSRect(x: 160, y: 160, width: 440, height: 240), styleMask: [.titled], backing: .buffered, defer: false)
++    let button = NSButton(title: "Disabled target", target: nil, action: nil)
++    let slider = NSSlider(value: 20, minValue: 0, maxValue: 100, target: nil, action: nil)
++    var clicks = 0
++    var applied = ""
++    func publish() {
++        let data = try! JSONSerialization.data(withJSONObject: ["clicks": clicks, "value": slider.doubleValue, "applied": applied])
++        try! data.write(to: root.appendingPathComponent("state.json"), options: .atomic)
++    }
++    @objc func press() { clicks += 1; publish() }
++    func start() {
++        window.title = "OCU Disabled Fixture"
++        button.target = self; button.action = #selector(press)
++        button.frame = NSRect(x: 30, y: 150, width: 250, height: 36)
++        slider.frame = NSRect(x: 30, y: 70, width: 300, height: 28)
++        slider.setAccessibilityIdentifier("disabled-slider")
++        button.isEnabled = false; slider.isEnabled = false
++        window.contentView!.addSubview(button); window.contentView!.addSubview(slider)
++        Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [self] _ in
++            if let command = try? String(contentsOf: root.appendingPathComponent("command"), encoding: .utf8), command != applied {
++                button.isEnabled = command == "enable"; slider.isEnabled = command == "enable"
++                applied = command
++            }
++            publish()
++        }
++        window.makeKeyAndOrderFront(nil); publish()
++    }
++}
++let app = NSApplication.shared
++app.setActivationPolicy(.accessory)
++let controller = DisabledController(); controller.start(); app.run()
+diff --git a/scripts/tests/macos-disabled-control-smoke.mjs b/scripts/tests/macos-disabled-control-smoke.mjs
+new file mode 100644
+index 00000000..d16d7b5b
+--- /dev/null
++++ b/scripts/tests/macos-disabled-control-smoke.mjs
+@@ -0,0 +1,65 @@
++#!/usr/bin/env node
++// Real AppKit controls; pass an OCU executable with Accessibility access.
++import assert from 'node:assert/strict';
++import {spawn, spawnSync} from 'node:child_process';
++import {mkdtempSync, existsSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
++import {fileURLToPath} from 'node:url';
++import path from 'node:path';
++import {JsonLinePeer} from '../node-repl/open-computer-use-repl.mjs';
++
++const root = mkdtempSync('/tmp/ocu-disabled-');
++const binary = path.resolve(process.argv[2]);
++const baseline = process.argv.includes('--baseline');
++const fixtureBinary = path.join(root, 'OCUDisabledFixture');
++const state = () => JSON.parse(readFileSync(path.join(root, 'state.json'), 'utf8'));
++const text = r => r.content.filter(c => c.type === 'text').map(c => c.text).join('\n');
++async function wait(test) {
++  const deadline = Date.now() + 10000;
++  while (!test()) {
++    assert.ok(Date.now() < deadline, 'fixture state timeout');
++    await new Promise(r => setTimeout(r, 30));
++  }
++}
++let fixture, peer;
++try {
++  const built = spawnSync('swiftc', [fileURLToPath(new URL('./fixtures/MacOSDisabledFixture.swift', import.meta.url)), '-o', fixtureBinary], {encoding: 'utf8'});
++  assert.equal(built.status, 0, built.stderr);
++  fixture = spawn(fixtureBinary, [root], {stdio: 'ignore'});
++  await wait(() => existsSync(path.join(root, 'state.json')));
++  peer = new JsonLinePeer({command: binary, args: ['mcp'], env: {...process.env,
++    OPEN_COMPUTER_USE_DISABLE_APP_AGENT_PROXY: '1', OPEN_COMPUTER_USE_VISUAL_CURSOR: '0',
++    OPEN_COMPUTER_USE_ACTION_READ_BACK: '0', OPEN_COMPUTER_USE_CONFIG_FILE: path.join(root, 'config.json')}});
++  await peer.initialize();
++  const call = (name, args) => peer.request('tools/call', {name, arguments: {app: 'OCUDisabledFixture', ...args}});
++  const tree = await call('get_app_state', {include_screenshot: false});
++  assert.ok(!tree.isError, text(tree));
++  const button = text(tree).match(/(\d+) button Disabled target/)?.[1];
++  const slider = text(tree).match(/(\d+) slider .*disabled-slider/)?.[1];
++  assert.ok(button && slider, text(tree));
++  const press = () => call('click', {element_index: button, click_method: 'accessibility'});
++  const increment = () => call('perform_secondary_action', {element_index: slider, action: 'Increment'});
++  for (const action of [press, increment]) {
++    const result = await action();
++    if (baseline) assert.ok(!result.isError, text(result));
++    else { assert.ok(result.isError, text(result)); assert.match(text(result), /is disabled, so nothing was sent/); }
++  }
++  assert.equal(state().clicks, 0); assert.equal(state().value, 20);
++  if (baseline) console.log('Baseline reproduced: disabled button and slider reported success without changing state.');
++  else {
++    // Keep the disabled snapshot: the action must consult live AXEnabled.
++    writeFileSync(path.join(root, 'command'), 'enable'); await wait(() => state().applied === 'enable');
++    const pressed = await press(); assert.ok(!pressed.isError, text(pressed)); await wait(() => state().clicks === 1);
++    const incremented = await increment(); assert.ok(!incremented.isError, text(incremented)); await wait(() => state().value > 20);
++    // Observe enabled, then disable without refreshing: the converse must refuse too.
++    await call('get_app_state', {include_screenshot: false});
++    writeFileSync(path.join(root, 'command'), 'disable'); await wait(() => state().applied === 'disable');
++    const before = state();
++    for (const action of [press, increment]) { const r = await action(); assert.ok(r.isError, text(r)); assert.match(text(r), /is disabled/); }
++    assert.equal(state().clicks, before.clicks); assert.equal(state().value, before.value);
++    console.log('Disabled AppKit button/slider refused; live re-enable and disable after observation verified.');
++  }
++} finally {
++  peer?.close();
++  if (fixture && fixture.exitCode === null) { fixture.kill(); await new Promise(r => fixture.once('exit', r)); }
++  rmSync(root, {recursive: true, force: true});
++}

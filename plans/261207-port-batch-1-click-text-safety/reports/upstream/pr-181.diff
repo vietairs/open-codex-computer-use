@@ -1,0 +1,419 @@
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index 04d498c2c..e8f4484aa 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -220,3 +220,5 @@ Locked Use’s non-UI authorization mechanism is registered with `,privileged` a
+ The load-check grants only its isolated right, with `shared=false` and a fresh AuthorizationRef that is destroyed afterwards. authd does not export context on a denied result. It reads/writes no credentials and never evaluates system.login.screensaver; successful marker export is required before installation changes that policy.
+ 
+ 密码字段观察不会返回已标记密码控件的值或选区；Linux 与 Windows 的识别方式、真实 fixture 和已知边界见 [密码字段](password-fields.md)。
++
++macOS 点击链在 AX 动作结果不确定时停止，不再切换方法重发；部分成功的连击也不会整组重发。复现与边界见 [点击结果](click-outcomes.md)。
+diff --git a/docs/click-outcomes.md b/docs/click-outcomes.md
+new file mode 100644
+index 000000000..059df7a88
+--- /dev/null
++++ b/docs/click-outcomes.md
+@@ -0,0 +1,20 @@
++# macOS 点击结果与重试
++
++辅助功能调用超时不代表应用没有执行。按钮处理超过 AX 超时后，原动作可能仍在运行；此时改用另一种点击方式会重复操作。
++
++点击链遇到 `cannotComplete`、`failure` 等不确定结果时停止，不继续尝试 AXConfirm、附近控件或鼠标点击。返回消息说明动作可能已生效，应先重新观察，不直接重试。
++
++明确拒绝的动作仍可继续原有 fallback。多次点击若已经投递一部分，后续即使明确拒绝，也不重发整组。已有 AXOpen / attributeUnsupported 的兼容行为保留，但不会再次打开。
++
++## 复现与回归
++
++```sh
++node scripts/tests/macos-click-outcome-smoke.mjs <signed-baseline-executable> --expect-repeat
++node scripts/tests/macos-click-outcome-smoke.mjs <signed-patched-executable>
++```
++
++脚本只操作独立 AppKit fixture。慢按钮每次执行暂停 2 秒，独立状态文件记录动作次数；另有快速按钮验证正常单击和有意双击。使用真实 native MCP、默认 app_post 路径，不开启全局指针，不改变系统权限。
++
++序列单元测试还覆盖首次拒绝、首次超时、部分成功后拒绝/超时和 AXOpen。常规几何、后代控件选择与文件面板回归继续使用 `macos-hit-test-smoke.mjs`（包括 `--descendant-guards`）和 `macos-sheet-smoke.mjs`。
++
++这不保证任意第三方 provider 如实报告动作结果，也不改变 Windows/Linux 的输入策略。
+diff --git a/docs/exec-plans/active/20261109-password-and-click-safety.md b/docs/exec-plans/completed/20261109-password-and-click-safety.md
+similarity index 64%
+rename from docs/exec-plans/active/20261109-password-and-click-safety.md
+rename to docs/exec-plans/completed/20261109-password-and-click-safety.md
+index bf4b71960..d33ed0f46 100644
+--- a/docs/exec-plans/active/20261109-password-and-click-safety.md
++++ b/docs/exec-plans/completed/20261109-password-and-click-safety.md
+@@ -14,12 +14,16 @@
+ ## 进度
+ 
+ - [x] #178：Linux 密码值/选区保护，检查 Windows，真实回归。
+-- [ ] #164：macOS 批量读取、选区、query 与输入检查，真实回归。
+-- [ ] #181：不确定动作停止 fallback，真实慢按钮与已有点击回归。
+-- [ ] 每个 PR 同步最新 main，记录验证、评论 LGTM. Thanks! 并 Squash 合并。
++- [x] #164：macOS 批量读取、选区、query 与输入检查，真实回归。
++- [x] #181：不确定动作停止 fallback，真实慢按钮与已有点击回归。
++- 交付方式：每个 PR 同步最新 main、记录验证后按用户授权评论并 Squash 合并；#178/#164 已合并，最后一项由 #181 交付。
+ 
+ ## 决策
+ 
+ - 2026-11-09：用户授权依次处理上述三个 PR。既有作者证据用于设计复现，不替代维护者独立验证。
+ 
+ - #178 已合并（5670ce3）；Windows 全套真实回归通过，运行 42633590037。Linux GTK 4 原始泄露独立复现，修复后 GTK 3/4 与 native CLI 通过。
++
++- #164 已合并（35c42b9）。Swift 455 项（9 跳过），真实 AppKit 在开启/关闭缓存下通过；旧 main 的密码覆盖问题独立复现。
++
++- #181 实施与验证完成：Swift 457 项（9 跳过）；慢按钮旧版三轮均 3 次、新版均 1 次；正常单/双击通过。几何/后代控件通过；独立顺序跑文件面板，旧版与新版各 12 个场景通过。桌面活动下不验证物理指针稳定。
+diff --git a/docs/histories/2026-11/20261108-2209-click-chain-stops-after-uncertain-ax.md b/docs/histories/2026-11/20261108-2209-click-chain-stops-after-uncertain-ax.md
+new file mode 100644
+index 000000000..75a291ede
+--- /dev/null
++++ b/docs/histories/2026-11/20261108-2209-click-chain-stops-after-uncertain-ax.md
+@@ -0,0 +1,33 @@
++## [2026-11-08 22:09] | Task: 点击链在 AX 返回码说明不了时停下
++
++### 🤖 Execution Context
++* **Agent ID**: `claude-code`
++* **Base Model**: `claude-opus-5-5`
++* **Runtime**: `Claude Code CLI`
++
++### 📥 User Query
++> 一次点击不能落两次：AX 动作返回的错误码可能是在 app 已经执行之后给的，此时不能再换一种方式重发。先在 main 上复现。
++
++### 🛠 Changes Overview
++**Scope:** `OpenComputerUseKit`
++
++**Key Actions:**
++- **[动作返回码分级]**：`clickActionRan` 只有 actionUnsupported / illegalArgument / notImplemented / invalidUIElement 视为「app 什么都没做」，点击链才继续下一种方式；failure / cannotComplete / attributeUnsupported / noValue 报错停下，说明可能已经生效。AXOpen 的 attributeUnsupported 仍按已执行处理。
++- **[写入返回码分级]**：`clickAttributeWasSet` 用于点击链里的 AXSelectedChildren / AXMain / AXFocused 写入：属性拒绝的写入没生效，可以继续；failure / cannotComplete 停下。
++- **[连击]**：第 2 次以后的 AXPress 被拒绝时报错，不再回退到别的方式（前面的已经发出）。
++- **[测试]**：分级表的单元测试。
++
++### 🧠 Design Intent (Why)
++`performAction` 把 failure、cannotComplete 等都当成「没处理」，点击链接着走 AXConfirm、子元素、附近命中测试，最后用 app_post 鼠标点击。但这些返回码可以在 app 执行之后才到：主线程忙过 AX 超时（1.5 s）的按钮回 -25204，动作照常执行。main 上用一个动作耗时 2 s 的 AppKit 按钮复现：一次 `click` 按了 3 次、耗时 6.2 s、报告成功。修复后按 1 次、1.5 s 后报错，提示先读状态再重试。
++
++### 📁 Files Modified
++- `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift`
++- `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/OpenComputerUseKitTests.swift`
++
++### Maintainer follow-up (2026-11-09)
++
++- 基于已合并 #178/#164 的最新 main 解决冲突。抽出生产连击序列供测试覆盖，补首次拒绝/超时、部分成功后拒绝/超时、正常双击、AXOpen 不重复。
++- 新增可重复的真实 AppKit 慢按钮脚本：修复前连续 3 轮每次投递 3 次、约 6.2 秒且返回成功；修复后每次 1 次、约 1.5 秒返回不确定结果。快速单击和有意双击分别准确执行 1/2 次。
++- Swift 457 项（9 跳过）无失败；签名 release app 构建通过；点击几何、后代保护回归通过。桌面有活动，使用既有 allow-desktop-activity 模式，不声称本轮验证了前台/物理指针稳定。
++- 文件面板首次运行与另一 GUI probe 重叠时出现一次取消异常；改为独立顺序运行，旧版与修复版各 12 个 custom/filtered/plain/modal × snapshot/query/coordinate 场景均通过。最终证据使用顺序运行。
++- 文档与入口见 `docs/click-outcomes.md`。不改系统授权、不启用全局指针；Linux 临时容器已清理。
+diff --git a/docs/releases/feature-release-notes.md b/docs/releases/feature-release-notes.md
+index ae8ca22d5..1c7f98b9c 100644
+--- a/docs/releases/feature-release-notes.md
++++ b/docs/releases/feature-release-notes.md
+@@ -4,6 +4,7 @@
+ 
+ | 日期 | 功能域 | 用户价值 | 变更摘要 |
+ | --- | --- | --- | --- |
++| 2026-11-08 | macOS 点击投递 | 一次点击不会因为 app 回了错误码而被再按一次。 | 点击链只在返回码证明 app 什么都没做时才换下一种方式；可能已生效的返回码直接报错并提示先读状态。 |
+ | 2026-11-08 | macOS 密码框 | 往已有内容的密码框 type_text 不再把整个密码换成新输入；set_value 不再误报失败；密码不会进入快照和 query。 | 读取 AXValue 前先看 subrole，`AXSecureTextField` 的值从不读取；type_text 改走键盘输入，set_value 不回读。 |
+ | 2026-11-08 | Linux 密码字段 | GTK 4 密码框的明文不再出现在快照里，Windows 同时保护密码值与选区。 | role 为 `password text` 的字段不读取值和选区；修复前 `GtkPasswordEntry` 的密码以明文出现在 `value` 和 tree 行。 |
+ | 2026-11-07 | Locked Use 输入监控 | 兼容独占设备时仍检查键盘、指针等输入类别，避免误报健康。 | 逐设备管理回调与清理，热插拔 / 输入错误使当前监控失效；现有回归通过，按维护者决定先合并，Karabiner / Secure Input 接管实测留待发版后贡献者复测。见 [说明](../locked-use-input-monitor.md)。 |
+diff --git a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift
+index 2a3ae1721..cb74f397c 100644
+--- a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift
++++ b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/ComputerUseService.swift
+@@ -500,6 +500,68 @@ func isLikelyContainingRowActionFrame(
+     return true
+ }
+ 
++/// Whether a click-chain AX action ran: true when it did, false when the answer proves the app ran nothing, so the
++/// chain may try its next way. Any other answer can come after the app acted: an app busy past the AX timeout answers
++/// cannotComplete while the action runs, and AppKit answers AXConfirm on a table cell with attributeUnsupported after
++/// it started editing. Those throw, so one click never lands a second time through another way.
++func clickActionRan(_ result: AXError, action: String) throws -> Bool {
++    switch result {
++    case .success:
++        return true
++    case .attributeUnsupported where action.caseInsensitiveCompare("AXOpen") == .orderedSame:
++        return true
++    case .actionUnsupported, .illegalArgument, .notImplemented, .invalidUIElement:
++        return false
++    case .failure, .cannotComplete, .attributeUnsupported, .noValue:
++        throw ComputerUseError.message(clickMayHaveActedMessage(what: action, result: result))
++    default:
++        throw ComputerUseError.message("AXUIElementPerformAction(\(action)) failed with \(result.rawValue)")
++    }
++}
++
++/// The same for an attribute the click chain writes: a write the attribute refused never applied.
++func clickAttributeWasSet(_ result: AXError, attribute: String) throws -> Bool {
++    switch result {
++    case .success:
++        return true
++    case .attributeUnsupported, .actionUnsupported, .illegalArgument, .noValue, .notImplemented, .invalidUIElement:
++        return false
++    case .failure, .cannotComplete:
++        throw ComputerUseError.message(clickMayHaveActedMessage(what: "setting \(attribute)", result: result))
++    default:
++        throw ComputerUseError.message("AXUIElementSetAttributeValue(\(attribute)) failed with \(result.rawValue)")
++    }
++}
++
++func clickMayHaveActedMessage(what: String, result: AXError) -> String {
++    let answer = result == .cannotComplete ? "the app did not answer in time" : "the app answered AXError \(result.rawValue)"
++    return "click: \(what) went out and \(answer); it may have acted, so no other click method was tried. Read the app state before retrying; a repeat could act twice."
++}
++
++// Shared by production dispatch and sequence tests: a partially delivered multi-click
++// must never return "unhandled" and restart through another delivery method.
++func performClickActionSequence(action: String, repeatCount: Int,
++                                send: () throws -> AXError,
++                                pause: () -> Void = { Thread.sleep(forTimeInterval: 0.05) }) throws -> Bool {
++    let attempts = max(repeatCount, 1)
++    for index in 0..<attempts {
++        let result = try send()
++        guard try clickActionRan(result, action: action) else {
++            guard index == 0 else {
++                throw ComputerUseError.message("click: \(action) \(index + 1) of \(attempts) was refused after \(index) went out; no other click method was tried. Read the app state before retrying.")
++            }
++            return false
++        }
++        // AXOpen answered attributeUnsupported and opened: never open it again.
++        if result != .success { return true }
++        if index < attempts - 1 {
++            pause()
++        }
++    }
++
++    return true
++}
++
+ func canUseActivationOnlyClickFallback(role: String?) -> Bool {
+     guard let role else {
+         return false
+@@ -1431,15 +1493,11 @@ public final class ComputerUseService {
+             [target.item] as CFArray
+         )
+ 
+-        switch result {
+-        case .success:
+-            pauseBeforeReadBack(0.15)
+-            return true
+-        case .failure, .attributeUnsupported, .actionUnsupported, .cannotComplete, .noValue, .invalidUIElement, .illegalArgument:
++        guard try clickAttributeWasSet(result, attribute: kAXSelectedChildrenAttribute) else {
+             return false
+-        default:
+-            throw ComputerUseError.message("AXUIElementSetAttributeValue(\(kAXSelectedChildrenAttribute)) failed with \(result.rawValue)")
+         }
++        pauseBeforeReadBack(0.15)
++        return true
+     }
+ 
+     private func selectableListItem(containing element: AXUIElement) -> (list: AXUIElement, item: AXUIElement)? {
+@@ -1565,25 +1623,10 @@ public final class ComputerUseService {
+             return false
+         }
+ 
+-        let attempts = max(repeatCount, 1)
+-        for index in 0..<attempts {
++        return try performClickActionSequence(action: action, repeatCount: repeatCount, send: {
+             try requireUsableComputerUseSession()
+-            let result = AXUIElementPerformAction(element, action as CFString)
+-            switch result {
+-            case .success:
+-                if index < attempts - 1 {
+-                    Thread.sleep(forTimeInterval: 0.05)
+-                }
+-            case .attributeUnsupported where action.caseInsensitiveCompare("AXOpen") == .orderedSame:
+-                return true
+-            case .failure, .actionUnsupported, .attributeUnsupported, .cannotComplete, .noValue, .invalidUIElement, .illegalArgument:
+-                return false
+-            default:
+-                throw ComputerUseError.message("AXUIElementPerformAction(\(action)) failed with \(result.rawValue)")
+-            }
+-        }
+-
+-        return true
++            return AXUIElementPerformAction(element, action as CFString)
++        })
+     }
+ 
+     private func activateClickTarget(element: AXUIElement, availableActions: [String]) throws -> Bool {
+@@ -1606,15 +1649,7 @@ public final class ComputerUseService {
+ 
+     private func setBoolAttribute(named attribute: String, on element: AXUIElement) throws -> Bool {
+         try requireUsableComputerUseSession()
+-        let result = AXUIElementSetAttributeValue(element, attribute as CFString, kCFBooleanTrue)
+-        switch result {
+-        case .success:
+-            return true
+-        case .failure, .attributeUnsupported, .actionUnsupported, .cannotComplete, .noValue, .invalidUIElement, .illegalArgument:
+-            return false
+-        default:
+-            throw ComputerUseError.message("AXUIElementSetAttributeValue(\(attribute)) failed with \(result.rawValue)")
+-        }
++        return try clickAttributeWasSet(AXUIElementSetAttributeValue(element, attribute as CFString, kCFBooleanTrue), attribute: attribute)
+     }
+ 
+     private func isSettable(element: AXUIElement, attribute: String) -> Bool {
+diff --git a/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/OpenComputerUseKitTests.swift b/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/OpenComputerUseKitTests.swift
+index afc01a840..280a39d53 100644
+--- a/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/OpenComputerUseKitTests.swift
++++ b/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/OpenComputerUseKitTests.swift
+@@ -2166,6 +2166,66 @@ final class OpenComputerUseKitTests: XCTestCase {
+         }
+     }
+ 
++    func testClickSequenceNeverFallsBackAfterPartialDelivery() throws {
++        for outcomes: [AXError] in [[.success, .actionUnsupported], [.success, .cannotComplete], [.cannotComplete]] {
++            var calls = 0
++            XCTAssertThrowsError(try performClickActionSequence(action: "AXPress", repeatCount: 3, send: {
++                defer { calls += 1 }
++                return outcomes[calls]
++            }, pause: {}))
++            XCTAssertEqual(calls, outcomes.count)
++        }
++        var calls = 0
++        XCTAssertFalse(try performClickActionSequence(action: "AXPress", repeatCount: 2, send: {
++            calls += 1; return .actionUnsupported
++        }, pause: {}))
++        XCTAssertEqual(calls, 1)
++        calls = 0
++        XCTAssertTrue(try performClickActionSequence(action: "AXPress", repeatCount: 2, send: {
++            calls += 1; return .success
++        }, pause: {}))
++        XCTAssertEqual(calls, 2)
++        calls = 0
++        XCTAssertTrue(try performClickActionSequence(action: "AXOpen", repeatCount: 2, send: {
++            calls += 1; return .attributeUnsupported
++        }, pause: {}))
++        XCTAssertEqual(calls, 1, "Legacy AXOpen handling must not open twice")
++    }
++
++    func testClickChainTriesAnotherWayOnlyWhenTheAppRanNothing() throws {
++        func ran(_ result: AXError, _ action: String = kAXPressAction) -> String {
++            do { return try clickActionRan(result, action: action) ? "ran" : "refused" } catch { return "stop" }
++        }
++        func set(_ result: AXError) -> String {
++            do { return try clickAttributeWasSet(result, attribute: kAXSelectedChildrenAttribute) ? "set" : "refused" } catch { return "stop" }
++        }
++
++        XCTAssertEqual(ran(.success), "ran")
++        for refused: AXError in [.actionUnsupported, .illegalArgument, .notImplemented, .invalidUIElement] {
++            XCTAssertEqual(ran(refused), "refused", "\(refused.rawValue)")
++        }
++        // An app busy past the AX timeout answers cannotComplete while the press runs.
++        for mayHaveActed: AXError in [.failure, .cannotComplete, .attributeUnsupported, .noValue, .apiDisabled] {
++            XCTAssertEqual(ran(mayHaveActed), "stop", "\(mayHaveActed.rawValue)")
++        }
++        XCTAssertEqual(ran(.attributeUnsupported, "AXOpen"), "ran")
++
++        XCTAssertEqual(set(.success), "set")
++        for refused: AXError in [.attributeUnsupported, .actionUnsupported, .illegalArgument, .noValue, .notImplemented, .invalidUIElement] {
++            XCTAssertEqual(set(refused), "refused", "\(refused.rawValue)")
++        }
++        for mayHaveApplied: AXError in [.failure, .cannotComplete] {
++            XCTAssertEqual(set(mayHaveApplied), "stop", "\(mayHaveApplied.rawValue)")
++        }
++
++        XCTAssertThrowsError(try clickActionRan(.cannotComplete, action: kAXPressAction)) { error in
++            XCTAssertEqual(
++                (error as? ComputerUseError)?.errorDescription,
++                "click: AXPress went out and the app did not answer in time; it may have acted, so no other click method was tried. Read the app state before retrying; a repeat could act twice."
++            )
++        }
++    }
++
+     func testMakeVisualCursorTargetUsesWindowRelativeElementCenter() {
+         let screenMappings = [
+             VisualCursorScreenMapping(
+diff --git a/scripts/tests/fixtures/MacOSSlowClickFixture.swift b/scripts/tests/fixtures/MacOSSlowClickFixture.swift
+new file mode 100644
+index 000000000..57b0e92f4
+--- /dev/null
++++ b/scripts/tests/fixtures/MacOSSlowClickFixture.swift
+@@ -0,0 +1,31 @@
++import AppKit
++
++final class SlowClickController: NSObject {
++    let window = NSWindow(contentRect: NSRect(x: 180, y: 180, width: 420, height: 220),
++                          styleMask: [.titled], backing: .buffered, defer: false)
++    let stateURL = URL(fileURLWithPath: CommandLine.arguments[1])
++    var slowCount = 0
++    var fastCount = 0
++    func publish() {
++        let data = try! JSONSerialization.data(withJSONObject: ["slow": slowCount, "fast": fastCount])
++        try! data.write(to: stateURL, options: .atomic)
++    }
++    func start() {
++        window.title = "OCU Slow Click Fixture"
++        for (title, y, selector) in [("Slow action", 120.0, #selector(slow)), ("Fast action", 50.0, #selector(fast))] {
++            let button = NSButton(title: title, target: self, action: selector)
++            button.frame = NSRect(x: 30, y: y, width: 300, height: 40)
++            window.contentView!.addSubview(button)
++        }
++        publish()
++        window.makeKeyAndOrderFront(nil)
++        NSApp.activate(ignoringOtherApps: true)
++    }
++    @objc func slow() { slowCount += 1; publish(); Thread.sleep(forTimeInterval: 2) }
++    @objc func fast() { fastCount += 1; publish() }
++}
++let app = NSApplication.shared
++app.setActivationPolicy(.regular)
++let controller = SlowClickController()
++controller.start()
++app.run()
+diff --git a/scripts/tests/macos-click-outcome-smoke.mjs b/scripts/tests/macos-click-outcome-smoke.mjs
+new file mode 100644
+index 000000000..b530b1837
+--- /dev/null
++++ b/scripts/tests/macos-click-outcome-smoke.mjs
+@@ -0,0 +1,53 @@
++#!/usr/bin/env node
++// Only fixture buttons are pressed. Run against baseline and patched signed apps.
++import assert from 'node:assert/strict';
++import {spawn, spawnSync} from 'node:child_process';
++import {mkdtempSync, existsSync, readFileSync, rmSync} from 'node:fs';
++import path from 'node:path';
++import {fileURLToPath} from 'node:url';
++import {JsonLinePeer} from '../node-repl/open-computer-use-repl.mjs';
++const binary = path.resolve(process.argv[2]);
++const baseline = process.argv.includes('--expect-repeat');
++const root = mkdtempSync('/tmp/ocu-click-outcome-');
++const stateFile = path.join(root,'state.json');
++const fixtureBinary = path.join(root,'OCUSlowClickFixture');
++const sleep = ms => new Promise(r=>setTimeout(r,ms));
++const state = () => JSON.parse(readFileSync(stateFile,'utf8'));
++const text = r => r.content.filter(c=>c.type==='text').map(c=>c.text).join('\n');
++let fixture, peer;
++try {
++  const build = spawnSync('swiftc',[fileURLToPath(new URL('./fixtures/MacOSSlowClickFixture.swift',import.meta.url)),'-o',fixtureBinary],{encoding:'utf8'});
++  assert.equal(build.status,0,build.stderr);
++  fixture = spawn(fixtureBinary,[stateFile],{stdio:'ignore'});
++  const deadline=Date.now()+10000;
++  while(!existsSync(stateFile)){assert.ok(Date.now()<deadline,'fixture startup');await sleep(30);}
++  peer=new JsonLinePeer({command:binary,args:['mcp'],env:{...process.env,
++    OPEN_COMPUTER_USE_DISABLE_APP_AGENT_PROXY:'1',OPEN_COMPUTER_USE_VISUAL_CURSOR:'0',
++    OPEN_COMPUTER_USE_ACTION_READ_BACK:'0',OPEN_COMPUTER_USE_ALLOW_GLOBAL_POINTER_FALLBACKS:'0'}});
++  await peer.initialize();
++  const call=(name,args)=>peer.request('tools/call',{name,arguments:{app:'OCUSlowClickFixture',...args}});
++  const snapshot=await call('get_app_state',{include_screenshot:false});
++  assert.ok(!snapshot.isError,text(snapshot));
++  const index=label=>{const match=text(snapshot).match(new RegExp('(\\d+) button '+label));assert.ok(match,text(snapshot));return match[1];};
++  for(let round=0;round<3;round++) {
++    const before=state().slow;
++    const start=Date.now();
++    const result=await call('click',{element_index:index('Slow action')});
++    const elapsed=Date.now()-start;
++    await sleep(2500); // permit the handler and any incorrectly queued fallback to finish
++    const delta=state().slow-before;
++    if(baseline) assert.ok(delta>1,`baseline did not reproduce duplicate action: ${delta}`);
++    else {assert.equal(delta,1,'click repeated');assert.equal(result.isError,true);assert.match(text(result),/may have acted/);}
++    console.log(`Slow action round ${round+1}: deliveries=${delta}, responseMs=${elapsed}, error=${!!result.isError}`);
++  }
++  const before=state().fast;
++  const fast=await call('click',{element_index:index('Fast action')});
++  assert.ok(!fast.isError,text(fast));await sleep(150);assert.equal(state().fast,before+1);
++  const double=await call('click',{element_index:index('Fast action'),click_count:2});
++  assert.ok(!double.isError,text(double));await sleep(150);assert.equal(state().fast,before+3);
++  console.log('Fast single and intentional double clicks delivered exactly once/twice.');
++} finally {
++  peer?.close();
++  if(fixture && fixture.exitCode===null){fixture.kill();await new Promise(resolve=>fixture.once('exit',resolve));}
++  rmSync(root,{recursive:true,force:true});
++}

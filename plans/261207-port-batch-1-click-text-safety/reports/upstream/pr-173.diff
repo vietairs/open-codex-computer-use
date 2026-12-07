@@ -1,0 +1,292 @@
+diff --git a/docs/exec-plans/active/20261109-action-correctness-batch.md b/docs/exec-plans/active/20261109-action-correctness-batch.md
+new file mode 100644
+index 000000000..4901caa1f
+--- /dev/null
++++ b/docs/exec-plans/active/20261109-action-correctness-batch.md
+@@ -0,0 +1,15 @@
++# 操作正确性与基础 CI 收尾
++
++用户授权按五组依次修复、实测、推送并评论 `LGTM. Thanks!` 后 Squash 合并，不发版。
++
++## 顺序与验收
++
++- [x] #173：自有鼠标按下配对释放；会话撤销、按下前失败与真实事件队列回归。
++- [ ] #180 / #179：Linux 输入框点击不提交、只读拒绝；隔离 GTK/Qt 实测。
++- [ ] #183 / #166：跨平台旧索引身份核对；歧义拒绝，真实可变控件回归。
++- [ ] #169 / #171：Windows 焦点控件键入与动作/回读错误分离；真实 WPF/WinForms。
++- [ ] #165：恢复 clean-checkout 通用 CI；Linux 与 macOS 检查、GitHub CI。
++
++## 约束
++
++每个 PR 基于最新 main，保留贡献者提交，修复和验证结果同步到既有 history。真实测试使用临时 fixture / 隔离桌面，不操作用户数据。不把模拟测试说成真实平台验证，不为测试取消系统安全边界。Windows 使用已有 Actions 桌面；Linux 使用私有 D-Bus/Xvfb。每项通过后合并，再继续下一项。
+diff --git a/docs/histories/2026-11/20261108-2235-release-held-mouse-button.md b/docs/histories/2026-11/20261108-2235-release-held-mouse-button.md
+new file mode 100644
+index 000000000..dfa6f0122
+--- /dev/null
++++ b/docs/histories/2026-11/20261108-2235-release-held-mouse-button.md
+@@ -0,0 +1,37 @@
++## [2026-11-08 22:35] | Task: 拖拽或点击中途失败时松开鼠标键
++
++### 🤖 Execution Context
++* **Agent ID**: `claude-code`
++* **Base Model**: `claude-opus-5-5`
++* **Runtime**: `Claude Code CLI`
++
++### 📥 User Query
++> 拖拽或组合键中途出错时，不能让鼠标键或修饰键一直按着。先复现。
++
++### 🛠 Changes Overview
++**Scope:** `OpenComputerUseKit`
++
++**Key Actions:**
++- **[释放不受拒绝]**：鼠标抬起事件不再先过会话检查；按下之后检查失败也一定发出抬起。
++- **[拖拽]**：`dragTargeted` / `dragGlobally` 在拖动中途出错时，先在停下的位置发出 leftMouseUp，再抛出错误。
++- **[测试]**：`DragReleaseTests` 把事件发给测试进程自身并读回事件队列，用 `LockedUseActionScope.withValidator` 在第 3 次检查时模拟租约结束。
++
++### 🧠 Design Intent (Why)
++每个鼠标事件发出前都会调用 `requireUsableComputerUseSession()`。Mac 锁屏或 Locked Use 租约在按下之后结束时，检查抛错，抬起事件再也不会发出：app_post 路径下目标 app 停在拖拽状态，全局路径下整个桌面的左键保持按下。main 上两个用例都只收到 mouseMoved、leftMouseDown。
++
++组合键未改：`pressKey` 只在开始时检查一次，修饰键按下后到抬起之间唯一的失败点是 `CGEvent` 创建返回 nil，无法复现。
++
++### ✅ Validation
++- `DragReleaseTests`：main 上拖拽和点击都只有按下没有抬起（2 项失败），修复后都收到 leftMouseUp。
++- `swift test`：455 项，8 跳过，0 失败。
++
++### 📁 Files Modified
++- `packages/OpenComputerUseKit/Sources/OpenComputerUseKit/InputSimulation.swift`
++- `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/DragReleaseTests.swift`
++
++### Maintainer review
++
++- 基于最新 main 整合。抬起事件在按下之前创建；只有本次按下成功，才注册不受后续租约撤销影响的配对释放。普通事件仍检查会话，不给任意 mouse-up 通用豁免。
++- 拖拽失败时保留原错误，在最后成功投递位置释放；抬起沿用按钮、click count 和全局 gesture，并更新投递时间。
++- 本机真实 AppKit 事件队列对照：main 的点击/拖拽撤销用例缺少抬起；修复版本通过。按下前拒绝不释放，纯逻辑清理测试也通过。没有实际锁屏或改动用户文档。
++- Swift 全套 461 项、9 skipped、0 failures；最终时间戳调整后 4 项配对释放回归再次通过，包含真实事件队列；文档与 diff 检查通过。
+diff --git a/docs/releases/feature-release-notes.md b/docs/releases/feature-release-notes.md
+index d6ace750f..d7bcef589 100644
+--- a/docs/releases/feature-release-notes.md
++++ b/docs/releases/feature-release-notes.md
+@@ -4,6 +4,7 @@
+ 
+ | 日期 | 功能域 | 用户价值 | 变更摘要 |
+ | --- | --- | --- | --- |
++| 2026-11-08 | macOS 鼠标释放 | 锁屏或 Locked Use 租约在拖拽、点击中途结束时，鼠标键不再一直按着。 | 抬起事件不再被会话检查拒绝；拖拽中途出错先在停下的位置松开再报错。 |
+ | 2026-11-09 | Linux 会话发现 | Flatpak 进程不再污染宿主辅助功能连接。 | 不从其他进程导入 AT_SPI_BUS_ADDRESS，排除沙盒候选并忽略 argv 参数中的桌面进程名称；显式配置保留。 |
+ | 2026-11-09 | Windows Chromium 选区 | 避免可选选区读取拖垮整个观察或动作调用。 | 原生窗口类识别 Chromium，未知窗口和嵌入式 Chromium 同样省略选区；普通原生文本选区保留。 |
+ | 2026-11-08 | macOS 点击投递 | 一次点击不会因为 app 回了错误码而被再按一次。 | 点击链只在返回码证明 app 什么都没做时才换下一种方式；可能已生效的返回码直接报错并提示先读状态。 |
+diff --git a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/InputSimulation.swift b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/InputSimulation.swift
+index fa0e30d72..9d13fdffd 100644
+--- a/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/InputSimulation.swift
++++ b/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/InputSimulation.swift
+@@ -62,8 +62,10 @@ enum InputSimulation {
+ 
+         for _ in 0..<max(clickCount, 1) {
+             try postMouseEvent(type: .mouseMoved, source: source, point: point, button: button.cgButton, clickState: clickCount)
+-            try postMouseEvent(type: button.downEvent, source: source, point: point, button: button.cgButton, clickState: clickCount)
+-            try postMouseEvent(type: button.upEvent, source: source, point: point, button: button.cgButton, clickState: clickCount)
++            let release = try mouseRelease(source: source, point: point, button: button, clickState: clickCount)
++            try withPressedMouseButton(press: {
++                try postMouseEvent(type: button.downEvent, source: source, point: point, button: button.cgButton, clickState: clickCount)
++            }, release: { postPreparedRelease(release) }) {}
+         }
+     }
+ 
+@@ -74,8 +76,10 @@ enum InputSimulation {
+ 
+         for _ in 0..<max(clickCount, 1) {
+             try postMouseEventToPid(type: .mouseMoved, source: source, point: point, button: button.cgButton, clickState: clickCount, pid: pid)
+-            try postMouseEventToPid(type: button.downEvent, source: source, point: point, button: button.cgButton, clickState: clickCount, pid: pid)
+-            try postMouseEventToPid(type: button.upEvent, source: source, point: point, button: button.cgButton, clickState: clickCount, pid: pid)
++            let release = try mouseRelease(source: source, point: point, button: button, clickState: clickCount)
++            try withPressedMouseButton(press: {
++                try postMouseEventToPid(type: button.downEvent, source: source, point: point, button: button.cgButton, clickState: clickCount, pid: pid)
++            }, release: { postPreparedRelease(release, pid: pid) }) {}
+         }
+     }
+ 
+@@ -135,50 +139,67 @@ enum InputSimulation {
+         Thread.sleep(forTimeInterval: 0.1)
+     }
+ 
++    // The release is allocated before pressing and is only posted after our own
++    // press succeeds. Cleanup must not require a still-valid action lease.
++    static func withPressedMouseButton(press: () throws -> Void, release: () -> Void, body: () throws -> Void) throws {
++        try press()
++        defer { release() }
++        try body()
++    }
++
++    private static func mouseRelease(source: CGEventSource?, point: CGPoint, button: MouseButtonKind, clickState: Int, eventNumber: Int64? = nil) throws -> CGEvent {
++        guard let event = CGEvent(mouseEventSource: source, mouseType: button.upEvent, mouseCursorPosition: point, mouseButton: button.cgButton) else {
++            throw ComputerUseError.message("Failed to prepare mouse release before pressing.")
++        }
++        event.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
++        applyDragMotionFields(to: event, delta: nil, eventNumber: eventNumber)
++        return event
++    }
++
++    private static func postPreparedRelease(_ event: CGEvent, pid: pid_t? = nil) {
++        // Creation preceded the press; delivery must carry the current time.
++        event.timestamp = DispatchTime.now().uptimeNanoseconds
++        if let pid { event.postToPid(pid) } else { event.post(tap: .cghidEventTap) }
++        Thread.sleep(forTimeInterval: 0.03)
++    }
++
+     static func dragTargeted(from start: CGPoint, to end: CGPoint, pid: pid_t) throws {
+         guard let source = CGEventSource(stateID: .combinedSessionState) else {
+             throw ComputerUseError.message("Failed to create targeted event source.")
+         }
+-
++        let release = try mouseRelease(source: source, point: start, button: .left, clickState: 1)
+         try postMouseEventToPid(type: .mouseMoved, source: source, point: start, button: .left, clickState: 1, pid: pid)
+-        try postMouseEventToPid(type: .leftMouseDown, source: source, point: start, button: .left, clickState: 1, pid: pid)
+-
+-        for step in 1...10 {
+-            let progress = CGFloat(step) / 10
+-            let point = CGPoint(
+-                x: start.x + ((end.x - start.x) * progress),
+-                y: start.y + ((end.y - start.y) * progress)
+-            )
+-            try postMouseEventToPid(type: .leftMouseDragged, source: source, point: point, button: .left, clickState: 1, pid: pid)
++        try withPressedMouseButton(press: {
++            try postMouseEventToPid(type: .leftMouseDown, source: source, point: start, button: .left, clickState: 1, pid: pid)
++        }, release: { postPreparedRelease(release, pid: pid) }) {
++            for step in 1...10 {
++                let progress = CGFloat(step) / 10
++                let point = CGPoint(x: start.x + ((end.x - start.x) * progress), y: start.y + ((end.y - start.y) * progress))
++                try postMouseEventToPid(type: .leftMouseDragged, source: source, point: point, button: .left, clickState: 1, pid: pid)
++                release.location = point
++            }
+         }
+-
+-        try postMouseEventToPid(type: .leftMouseUp, source: source, point: end, button: .left, clickState: 1, pid: pid)
+     }
+ 
+     static func dragGlobally(from start: CGPoint, to end: CGPoint) throws {
+-        // A nil (default) event source posted to the HID tap, with per-step deltas and
+-        // no timestamp override. This is what lets macOS recognize the synthetic
+-        // sequence as a real window-server drag on current releases.
+         let gesture = dragGestureEventNumber()
++        let release = try mouseRelease(source: nil, point: start, button: .left, clickState: 1, eventNumber: gesture)
+         try postMouseEvent(type: .mouseMoved, source: nil, point: start, button: .left, clickState: 1)
+-        try postMouseEvent(type: .leftMouseDown, source: nil, point: start, button: .left, clickState: 1, eventNumber: gesture)
+-        // Clear the OS drag threshold before motion, or the gesture reads as a click.
+-        Thread.sleep(forTimeInterval: 0.05)
+-
+-        var previous = start
+-        let steps = dragStepCount(from: start, to: end)
+-        for step in 1...steps {
+-            let progress = CGFloat(step) / CGFloat(steps)
+-            let point = CGPoint(
+-                x: start.x + ((end.x - start.x) * progress),
+-                y: start.y + ((end.y - start.y) * progress)
+-            )
+-            let delta = CGSize(width: point.x - previous.x, height: point.y - previous.y)
+-            try postMouseEvent(type: .leftMouseDragged, source: nil, point: point, button: .left, clickState: 1, delta: delta, eventNumber: gesture)
+-            previous = point
+-        }
+-
+-        try postMouseEvent(type: .leftMouseUp, source: nil, point: end, button: .left, clickState: 1, eventNumber: gesture)
++        try withPressedMouseButton(press: {
++            try postMouseEvent(type: .leftMouseDown, source: nil, point: start, button: .left, clickState: 1, eventNumber: gesture)
++        }, release: { postPreparedRelease(release) }) {
++            Thread.sleep(forTimeInterval: 0.05)
++            var previous = start
++            let steps = dragStepCount(from: start, to: end)
++            for step in 1...steps {
++                let progress = CGFloat(step) / CGFloat(steps)
++                let point = CGPoint(x: start.x + ((end.x - start.x) * progress), y: start.y + ((end.y - start.y) * progress))
++                let delta = CGSize(width: point.x - previous.x, height: point.y - previous.y)
++                try postMouseEvent(type: .leftMouseDragged, source: nil, point: point, button: .left, clickState: 1, delta: delta, eventNumber: gesture)
++                previous = point
++                release.location = point
++            }
++        }
+     }
+ 
+     static func typeText(_ text: String, pid: pid_t) throws {
+diff --git a/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/DragReleaseTests.swift b/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/DragReleaseTests.swift
+new file mode 100644
+index 000000000..6d3a92957
+--- /dev/null
++++ b/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/DragReleaseTests.swift
+@@ -0,0 +1,79 @@
++import AppKit
++import ApplicationServices
++import XCTest
++@testable import OpenComputerUseKit
++
++/// A press is always followed by its release, even when the session check fails partway (a Locked Use lease ending,
++/// the Mac locking). The events go to this test process only and are read back from its own event queue.
++@MainActor
++final class DragReleaseTests: XCTestCase {
++    private final class Countdown: @unchecked Sendable {
++        var calls = 0
++        let failingCall: Int
++        init(failingCall: Int) { self.failingCall = failingCall }
++        func check() throws {
++            calls += 1
++            if calls == failingCall { throw ComputerUseError.stateUnavailable("lease ended") }
++        }
++    }
++
++    func testADragThatFailsPartwayReleasesTheButton() throws {
++        try startReading()
++        // Checks: move 1, press 2, first dragged step 3.
++        let countdown = Countdown(failingCall: 3)
++        XCTAssertThrowsError(try LockedUseActionScope.withValidator({ try countdown.check() }) {
++            try InputSimulation.dragTargeted(from: CGPoint(x: 300, y: 300), to: CGPoint(x: 400, y: 300), pid: getpid())
++        })
++        XCTAssertEqual(postedEvents(), [.mouseMoved, .leftMouseDown, .leftMouseUp])
++    }
++
++    func testAClickWhoseCheckFailsAfterThePressStillReleases() throws {
++        try startReading()
++        // Checks: move 1, press 2; the release is never refused.
++        let countdown = Countdown(failingCall: 3)
++        XCTAssertNoThrow(try LockedUseActionScope.withValidator({ try countdown.check() }) {
++            try InputSimulation.clickTargeted(at: CGPoint(x: 300, y: 300), button: .left, clickCount: 1, pid: getpid())
++        })
++        XCTAssertEqual(postedEvents(), [.mouseMoved, .leftMouseDown, .leftMouseUp])
++    }
++
++    func testOnlyOurSuccessfulPressOwnsARelease() throws {
++        var events: [String] = []
++        XCTAssertThrowsError(try InputSimulation.withPressedMouseButton(press: {
++            throw ComputerUseError.stateUnavailable("before press")
++        }, release: { events.append("up") }) { events.append("body") })
++        XCTAssertTrue(events.isEmpty)
++        XCTAssertThrowsError(try InputSimulation.withPressedMouseButton(press: {
++            events.append("down")
++        }, release: { events.append("up") }) {
++            events.append("drag")
++            throw ComputerUseError.stateUnavailable("lease ended")
++        })
++        XCTAssertEqual(events, ["down", "drag", "up"])
++    }
++
++    func testRefusedPressPostsNoRelease() throws {
++        try startReading()
++        let countdown = Countdown(failingCall: 2)
++        XCTAssertThrowsError(try LockedUseActionScope.withValidator({ try countdown.check() }) {
++            try InputSimulation.clickTargeted(at: CGPoint(x: 300, y: 300), button: .left, clickCount: 1, pid: getpid())
++        })
++        XCTAssertEqual(postedEvents(), [.mouseMoved])
++    }
++
++    private func startReading() throws {
++        guard AXIsProcessTrusted() else { throw XCTSkip("Posting events needs the Accessibility permission") }
++        NSApplication.shared.setActivationPolicy(.accessory)
++        NSApplication.shared.finishLaunching()
++        _ = postedEvents()
++    }
++
++    private func postedEvents() -> [NSEvent.EventType] {
++        var types: [NSEvent.EventType] = []
++        let until = Date().addingTimeInterval(0.3)
++        while let event = NSApp.nextEvent(matching: [.mouseMoved, .leftMouseDown, .leftMouseDragged, .leftMouseUp], until: until, inMode: .default, dequeue: true) {
++            types.append(event.type)
++        }
++        return types
++    }
++}
