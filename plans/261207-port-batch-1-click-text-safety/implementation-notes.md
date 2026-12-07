@@ -92,3 +92,8 @@ Plan: [plan.md](plan.md). Log each decision, deviation, surprise and edge case w
 - Why: through `call --calls-file`, a sidebar link click did not navigate on the released build either; through MCP both builds navigated.
 - Evidence: reports/merge-gate-smoke-261207.md (second attempt); smoke/mcp-drive.py.
 - Reversibility: test-harness choice only; no product code changed.
+
+- What: M-U6 failed. type_text into Chromium contenteditable (Claude desktop prompt) reports success, inserts nothing.
+- Why: AXSelectedText write returns .success in Chromium but the editor ignores it; no read-back after that write.
+- Evidence: reports/merge-gate-smoke-261207.md (third attempt); released build appends correctly via posted keys.
+- Reversibility: fix pending owner choice; no code changed yet.

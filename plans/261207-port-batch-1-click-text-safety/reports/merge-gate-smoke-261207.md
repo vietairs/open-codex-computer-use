@@ -58,6 +58,22 @@ Reading: no click regression. On M-U6 the branch fails closed (clear error, noth
 
 A clean M-U3/M-U6 pass needs a window that the kit reports as on stage (Stage Manager off, or Lark).
 
+## M-U3 and M-U6 third attempt (2026-12-08, Stage Manager off): M-U3 PASS, M-U6 FAIL (regression)
+
+Setup: owner turned Stage Manager off. Claude desktop (Electron) window on screen; the kit no longer reported "off stage" and tree updates were immediate. Both builds driven as MCP servers (`smoke/mcp-drive.py`), same steps, empty New session prompt box at the start.
+
+| Check | PR branch (3155f37) | Released 0.3.12-vietairs.2 |
+|---|---|---|
+| "Hide sidebar" then "Show sidebar" by index | each press toggles once | same |
+| "Projects" link, then "New session" link by index | each navigates on the first click | same |
+| "may have run" / "is disabled" errors | none | none |
+| Click prompt, `type_text "smoke text 1"` | reports success; prompt stays empty | prompt = `smoke text 1` |
+| Click a button, click prompt again, `type_text "X"` | reports success; prompt stays empty | prompt = `smoke text 1X` (appended) |
+
+M-U3 passes. M-U6 fails: on the branch, `type_text` into a Chromium rich-text box reports success and inserts nothing.
+
+Cause (from source, `TypedTextReplacement.swift` `writeTypedTextThroughAccessibility`): when AXSelectedText is settable the branch writes it and returns true with no read-back. Chromium's contenteditable accepts the AXSelectedText write with `.success` but the editor does not insert the text. The released build posted key events, which work. Nothing was sent; the prompt box was cleared with set_value afterwards.
+
 ## Verdict
 
-M-U1 passes after the caret fix (3155f37). M-U3 and M-U6 are still open: they need an on-stage Electron window (Lark, or Claude desktop brought on stage). PR #48 stays unmerged until the owner runs or waives them.
+M-U1 and M-U3 pass. M-U6 fails with a regression against the released build (type_text into an Electron rich-text box reports success and inserts nothing). PR #48 is not merge-ready until type_text is fixed and M-U6 passes on a new signed build.
