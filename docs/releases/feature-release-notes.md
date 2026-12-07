@@ -1,5 +1,11 @@
 # Feature Release Notes
 
+## 2026-12
+
+| Date | Feature Area | User Value | Change Summary |
+| --- | --- | --- | --- |
+| 2026-12-08 | Release 0.3.12 click and typing safety | Agents no longer double-press a button, press a disabled control, leave a drag stuck, or wipe a password field, and typing into Electron text boxes lands once. | Released `0.3.12-vietairs.3`: uncertain clicks stop with a "may have run" error instead of retrying, disabled controls are refused, a failed drag releases the button, and `type_text` inserts at the selection with a read-back, posts keys only to password fields or when no accessibility write is possible, and appends after a click on a field that already holds text (#48). |
+
 ## 2026-10
 
 | Date | Feature Area | User Value | Change Summary |
