@@ -1283,11 +1283,12 @@ func readJSONSource(inline, file string) (string, error) {
 
 func runMCP(stdin io.Reader, stdout io.Writer) error {
 	svc := newService()
+	// The era adapter serves MCP 2026-07-28 requests and hands every legacy request to handleMCPRequest unchanged.
+	era := newMCPEraAdapter(os.Getenv, "open-computer-use", version)
 	return serveMCPLines(stdin, stdout, func(request map[string]any) []map[string]any {
-		if reply := handleMCPRequest(request, svc); reply != nil {
-			return []map[string]any{reply}
-		}
-		return nil
+		return era.handle(request, func(downstream map[string]any) map[string]any {
+			return handleMCPRequest(downstream, svc)
+		})
 	})
 }
 
