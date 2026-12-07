@@ -1,0 +1,9 @@
+# feat/mcp-2026-07-28-protocol
+
+**Changed:** The macOS, Linux and Windows MCP servers serve protocol 2026-07-28 (stateless `server/discover`, `_meta` version per request, `resultType`, `ttlMs`/`cacheScope`, `-32022`) beside legacy `initialize`, through one adapter at each stdio edge. Legacy fixes: unknown or missing version answers `2025-11-25`, id-less messages get no reply, one `-32700` per malformed line, Go reads one message per line.
+
+**Why:** Claude Code 2.1.292+ probes every stdio server with `server/discover`; serving it moves clients to the modern protocol without changing the tool code.
+
+**Invariant:** The server answers `server/discover` only when every modern reply is decorated; a decoration failure returns `-32603`. `initialize` is always legacy. The shared Go `mcp_era.go` stays byte-identical across modules (`scripts/ci.sh` cmp).
+
+**Deferred:** Real-client checks on the macOS relay, Codex and a cold app agent before merge; stable key order for Swift `tools/list`; CI steps for `GOOS=windows` vet and `gofmt`; shape check on modern `tools/list` results. Rollback: `OPEN_COMPUTER_USE_DISABLE_MODERN_MCP=1`, or a hotfix that hard-disables the modern path.
