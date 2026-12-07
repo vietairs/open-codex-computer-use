@@ -117,3 +117,8 @@ Plan: [plan.md](plan.md). Log each decision, deviation, surprise and edge case w
 - Why: fifth M-U6 run (build c906418): Chromium applies the AXValue write asynchronously, so the immediate read-back threw for text that landed; a retry would double it.
 - Evidence: reports/axvalue-recheck-fix-261208.md; red run reports/axvalue-recheck-red-261208.log (6 tests fail, exit 1), then sequence and full swift test exit 0.
 - Reversibility: restore the single reads after `writeValue` and `writeSelection` in `writeTypedTextThroughValue`; revert the five new tests and the debug-log test change. M-U6 must run again on a new signed build.
+
+- What: the AXValue and AXSelectedText read-backs also accept the spliced value without its last line feed, only when the pre-write value ends in a line feed after the selection end and the typed text does not end in one (new pure helper `typedTextExpectedReadBacks`). One UTF-16 unit is dropped; nothing else is normalized. All other guards and messages are unchanged.
+- Why: sixth M-U6 run (build 7e8abe9): the empty Chromium prompt reports "\n" with selection (0,0); the splice wrote "smoke text 1\n", Chromium read back "smoke text 1", and the exact match threw for text that landed.
+- Evidence: reports/filler-newline-fix-261208.md; red run reports/filler-newline-red-261208.log (3 new tests fail), then sequence and full swift test pass.
+- Reversibility: in `writeTypedTextThroughValue` and `writeTypedTextThroughSelectedText`, accept only `typedTextReplacement(...).value` again; revert the seven new tests. M-U6 must run again on a new signed build.

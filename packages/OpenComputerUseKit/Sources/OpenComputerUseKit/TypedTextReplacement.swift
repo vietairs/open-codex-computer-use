@@ -25,6 +25,39 @@ func typedTextReplacement(value: String, selection: CFRange, text: String) -> (v
     return ((value as NSString).replacingCharacters(in: range, with: text), selection.location + text.utf16.count)
 }
 
+private let lineFeed = UTF16.CodeUnit(UInt8(ascii: "\n"))
+
+/// Pure. The splice of `text` into `value` at `selection` (see `typedTextReplacement`), and the values that a read-back
+/// after the write may show to prove it landed. Nil when the splice is nil.
+///
+/// The spliced value is always accepted. An empty Chromium contenteditable reports "\n" as its value, a filler line
+/// break that it drops once the editor holds text, so the spliced value without its last line feed is accepted as
+/// well, but only when that line feed is the field's own: `value` ends in a line feed after the selection end, and
+/// `text` does not end in one. Only that one UTF-16 unit is dropped; nothing else is normalized. Under these conditions
+/// the shorter value never equals `value`, so an unchanged field is never taken for a landed write, and the caret
+/// after the text always fits in it; the caret check below only keeps that bound explicit.
+func typedTextExpectedReadBacks(
+    value: String,
+    selection: CFRange,
+    text: String
+) -> (replacement: (value: String, caret: Int), accepted: Set<String>)? {
+    guard let replacement = typedTextReplacement(value: value, selection: selection, text: text) else {
+        return nil
+    }
+    let valueUnits = value.utf16
+    let spliced = Array(replacement.value.utf16)
+    guard valueUnits.last == lineFeed,
+          selection.location + selection.length < valueUnits.count,
+          text.utf16.last != lineFeed,
+          spliced.last == lineFeed,
+          replacement.caret <= spliced.count - 1
+    else {
+        return (replacement, [replacement.value])
+    }
+    let withoutFieldLineFeed = String(decoding: spliced.dropLast(), as: UTF16.self)
+    return (replacement, [replacement.value, withoutFieldLineFeed])
+}
+
 /// The reads and writes the accessibility text write needs, injected so the sequence can be tested without
 /// Accessibility permission. Production binds them to one focused element.
 struct TypedTextWriteBindings {
@@ -107,9 +140,10 @@ func writeTypedTextThroughAccessibility(_ text: String, isSecure: Bool, bindings
 /// write was attempted: AXValue or the selection is not settable, unreadable, or the selection does not fit the value.
 ///
 /// Chromium applies an AXValue write asynchronously, so both read-backs are repeated a few times before they fail. The
-/// written value is the only one accepted: the write sets the whole value, so no other value can prove it landed. A
-/// value still at its pre-write reading after the re-checks throws as well, never false: the write may still land,
-/// and keys sent by the caller would type the text twice.
+/// written value is the only one accepted, apart from the same value without the field's own trailing line feed, which
+/// an empty Chromium editor drops (see `typedTextExpectedReadBacks`): the write sets the whole value, so no other value
+/// can prove it landed. A value still at its pre-write reading after the re-checks throws as well, never false: the
+/// write may still land, and keys sent by the caller would type the text twice.
 ///
 /// `afterIgnoredWrite` is the value and selection that an AXSelectedText write was verified to have left unchanged.
 /// A value or selection read here that differs from it means that write landed late, so this throws: splicing the text
@@ -150,9 +184,10 @@ private func writeTypedTextThroughValue(
         readPlaceholders: bindings.readPlaceholders,
         readDescendantTexts: bindings.readDescendantTexts
     )
-    guard let replacement = typedTextReplacement(value: base, selection: selection, text: text) else {
+    guard let expected = typedTextExpectedReadBacks(value: base, selection: selection, text: text) else {
         return false
     }
+    let replacement = expected.replacement
 
     guard bindings.readValue() == original,
           let current = bindings.readSelection(),
@@ -176,8 +211,8 @@ private func writeTypedTextThroughValue(
             "type_text focus changed after writing; caret was not moved. \(readTextFirstSuffix)"
         )
     }
-    let written = readBack(bindings.readValue, until: { $0 == replacement.value }, bindings: bindings)
-    guard written.value == replacement.value else {
+    let written = readBack(bindings.readValue, until: { expected.accepted.contains($0) }, bindings: bindings)
+    guard let landed = written.value, expected.accepted.contains(landed) else {
         if written.value == original {
             throw ComputerUseError.stateUnavailable(
                 "type_text the AXValue write has not shown up yet; it may still appear. \(readTextFirstSuffix)"
@@ -217,14 +252,17 @@ private func writeTypedTextThroughSelectedText(_ text: String, bindings: TypedTe
         return false
     }
     // The value an inserted text would produce. A field that shows only its placeholder may report the placeholder as
-    // its value, so the value spliced into the placeholder-free base is accepted as well.
+    // its value, so the value spliced into the placeholder-free base is accepted as well. Each splice may also read
+    // back without the field's own trailing line feed, the way the AXValue write does (see `typedTextExpectedReadBacks`).
     let base = typedTextSpliceBase(
         reportedValue: original,
         isKnownPlaceholder: bindings.isKnownPlaceholder,
         readPlaceholders: bindings.readPlaceholders,
         readDescendantTexts: bindings.readDescendantTexts
     )
-    let expected = Set([base, original].compactMap { typedTextReplacement(value: $0, selection: selection, text: text)?.value })
+    let expected = Set([base, original].flatMap {
+        typedTextExpectedReadBacks(value: $0, selection: selection, text: text)?.accepted ?? []
+    })
     guard !expected.isEmpty else {
         bindings.log("type_text selected_text_outcome=unverifiable")
         return false

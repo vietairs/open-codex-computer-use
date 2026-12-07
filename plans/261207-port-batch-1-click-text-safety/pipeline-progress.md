@@ -121,3 +121,14 @@ In /Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch
 In /Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety (PR #48), read plans/261207-port-batch-1-click-text-safety/pipeline-progress.md (last checkpoint) and reports/merge-gate-smoke-261207.md first. Decided: AXValue fallback stays; add a bounded re-check to the AXValue and caret read-backs, throw (never keys) when it runs out. If the workflow is gone, read reports/axvalue-recheck-*.md; if missing, re-dispatch. Then commit, rebuild signed, kill the branch helper by full path, rerun M-U1 and M-U6 three times. Never merge without the owner's Yes/No.
 ```
 - The M-U1 fixture (task bqtb8jygm) exited with code 0. Restart it with smoke/TextInputFixture state.json cmd.json before the M-U1 rerun.
+
+## Checkpoint: filler line break in an empty Chromium editor (2026-12-08)
+
+- 7e8abe9 pushed (AXValue/caret read-back re-check), 1119 tests pass. M-U1 PASS. M-U6: first insert into the empty prompt lands but errors (3/3); append "X" succeeds (3/3). Raw read: empty editor reports "\n"; after the write it reports the text without the filler line break. Recorded in merge-gate-smoke-261207.md "Sixth attempt", commit bc33eea.
+- Decided (auto, defect fix): accept the AXValue read-back with one trailing "\n" dropped, only when that line break came from the field after the selection and the typed text does not end in "\n". Nothing else is normalized.
+- Pending: Workflow wf_45f8e114-bdd (script /Users/hvnguyen/.claude/projects/-Users-hvnguyen-Projects-open-codex-computer-use/9dda99ab-3358-49e0-8572-54c1fd704478/workflows/scripts/type-text-filler-newline-wf_45f8e114-bdd.js). Reports: reports/filler-newline-{fix,check}-261208.md.
+- Next: commit, swift test, signed build, kill the branch helper by full path, M-U1 x3 (restart fixture first), M-U6 x3 (pass = no isError, correct text, box empty after set_value). Then PR body/comment; remind the owner to re-enable Stage Manager.
+
+```
+In /Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety (PR #48), read plans/261207-port-batch-1-click-text-safety/pipeline-progress.md (last checkpoint) and reports/merge-gate-smoke-261207.md first. Decided: accept the AXValue read-back when an empty Chromium editor drops its filler line break (narrow rule). If the workflow is gone, read reports/filler-newline-*.md; if missing, re-dispatch. Then commit, rebuild signed, kill the branch helper by full path, rerun M-U1 and M-U6 three times. Never merge without the owner's Yes/No.
+```

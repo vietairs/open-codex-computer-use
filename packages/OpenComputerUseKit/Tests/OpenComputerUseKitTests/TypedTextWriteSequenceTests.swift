@@ -697,4 +697,148 @@ final class TypedTextWriteSequenceTests: XCTestCase {
         XCTAssertThrowsError(try outcome.result.get())
         XCTAssertEqual(outcome.keyPosts, 0)
     }
+
+    // MARK: - The line break an empty Chromium editor reports
+
+    /// A field whose AXSelectedText write is a verified no-op, so the text goes through the AXValue splice. `value` and
+    /// `selection` are what the field reports before any write. After the AXValue write the value still reads `value`
+    /// `lag` times, then reads `valueAfter`; `caretAfter` is the selection read after the caret write.
+    private func noOpThenValueSplice(
+        value: String,
+        selection: CFRange,
+        lag: Int = 0,
+        valueAfter: [String?],
+        caretAfter: CFRange?
+    ) -> FakeElement {
+        let element = FakeElement()
+        element.selectedTextSettable = true
+        element.values = [value] + Array(repeating: value, count: selectedTextReCheckLimit + 1) + [value, value]
+            + Array(repeating: value, count: lag) + valueAfter
+        element.selections = [selection, selection, selection, selection] + (caretAfter.map { [$0] } ?? [])
+        return element
+    }
+
+    /// An empty Chromium contenteditable reports "\n" as its value: a filler line break that it drops once the editor
+    /// holds text. The spliced value ends in that line break, and the value that reads back lacks it. The text landed,
+    /// so the call succeeds, places the caret after the text and sends no keys.
+    func testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted() throws {
+        for lag in 0 ... selectedTextReCheckLimit {
+            let empty = { [self] in
+                noOpThenValueSplice(
+                    value: "\n",
+                    selection: CFRange(location: 0, length: 0),
+                    lag: lag,
+                    valueAfter: ["smoke text 1"],
+                    caretAfter: CFRange(location: 12, length: 0)
+                )
+            }
+            let element = empty()
+            XCTAssertTrue(try write("smoke text 1", on: element), "lag \(lag)")
+            XCTAssertEqual(
+                element.writes,
+                ["writeSelectedText(smoke text 1)", "writeValue(smoke text 1\n)", "writeSelection(12,0)"],
+                "lag \(lag)"
+            )
+            XCTAssertEqual(element.pauses, selectedTextReCheckLimit + lag, "lag \(lag)")
+
+            let outcome = deliver("smoke text 1", on: empty())
+            XCTAssertEqual(try outcome.result.get(), .setFocusedValue, "lag \(lag)")
+            XCTAssertEqual(outcome.keyPosts, 0, "lag \(lag)")
+        }
+    }
+
+    /// The same empty editor may keep the line break; the exact spliced value is accepted as before.
+    func testEmptyChromiumEditorThatKeepsItsFillerLineBreakIsAccepted() throws {
+        let element = noOpThenValueSplice(
+            value: "\n",
+            selection: CFRange(location: 0, length: 0),
+            valueAfter: ["smoke text 1\n"],
+            caretAfter: CFRange(location: 12, length: 0)
+        )
+        XCTAssertTrue(try write("smoke text 1", on: element))
+        XCTAssertEqual(element.writes, ["writeSelectedText(smoke text 1)", "writeValue(smoke text 1\n)", "writeSelection(12,0)"])
+    }
+
+    /// A field value ending in a line break, with the caret before it: the line break comes from the field, so a read-back
+    /// without it is accepted, and the caret goes after the typed text.
+    func testFieldLineBreakAfterTheSelectionMayBeDroppedFromTheReadBack() throws {
+        for valueAfter in ["aX", "aX\n"] {
+            let element = noOpThenValueSplice(
+                value: "a\n",
+                selection: CFRange(location: 1, length: 0),
+                valueAfter: [valueAfter],
+                caretAfter: CFRange(location: 2, length: 0)
+            )
+            XCTAssertTrue(try write("X", on: element), valueAfter)
+            XCTAssertEqual(element.writes, ["writeSelectedText(X)", "writeValue(aX\n)", "writeSelection(2,0)"], valueAfter)
+        }
+    }
+
+    /// When the typed text itself ends in a line break, a read-back that lacks one may have lost the typed one, so it is
+    /// not accepted and no keys are sent.
+    func testTypedLineBreakMissingFromTheReadBackThrowsAndSendsNoKeys() throws {
+        let typedLineBreak = { [self] in
+            noOpThenValueSplice(
+                value: "\n",
+                selection: CFRange(location: 0, length: 0),
+                valueAfter: Array(repeating: "line\n", count: selectedTextReCheckLimit + 1),
+                caretAfter: nil
+            )
+        }
+        let element = typedLineBreak()
+        assertThrows(try write("line\n", on: element), containing: "value changed after writing")
+        XCTAssertEqual(element.writes, ["writeSelectedText(line\n)", "writeValue(line\n\n)"])
+
+        let outcome = deliver("line\n", on: typedLineBreak())
+        XCTAssertThrowsError(try outcome.result.get())
+        XCTAssertEqual(outcome.keyPosts, 0)
+    }
+
+    /// A field value without a trailing line break is matched exactly: a read-back that is the spliced value short of
+    /// its last character is not the write.
+    func testValueWithoutATrailingLineBreakIsMatchedExactly() throws {
+        let element = noOpThenValueSplice(
+            value: "hello",
+            selection: CFRange(location: 0, length: 0),
+            valueAfter: Array(repeating: "Xhell", count: selectedTextReCheckLimit + 1),
+            caretAfter: nil
+        )
+        assertThrows(try write("X", on: element), containing: "value changed after writing")
+        XCTAssertEqual(element.writes, ["writeSelectedText(X)", "writeValue(Xhello)"])
+    }
+
+    /// Only the field's own last line feed may be missing from the read-back, and only that one UTF-16 unit.
+    func testExpectedReadBacksDropOnlyTheFieldsOwnLastLineFeed() throws {
+        func accepted(_ value: String, _ location: Int, _ length: Int, _ text: String) -> Set<String>? {
+            typedTextExpectedReadBacks(value: value, selection: CFRange(location: location, length: length), text: text)?.accepted
+        }
+        XCTAssertEqual(accepted("\n", 0, 0, "smoke text 1"), ["smoke text 1\n", "smoke text 1"])
+        XCTAssertEqual(accepted("a\n\n", 1, 0, "X"), ["aX\n\n", "aX\n"])
+        // The selection covers the line feed, or the caret is after it: the spliced value has no field line feed last.
+        XCTAssertEqual(accepted("a\n", 0, 2, "X"), ["X"])
+        XCTAssertEqual(accepted("\n", 1, 0, "X"), ["\nX"])
+        // The typed text ends in a line feed.
+        XCTAssertEqual(accepted("\n", 0, 0, "line\n"), ["line\n\n"])
+        // No trailing line feed, or a trailing carriage return or space: matched exactly.
+        XCTAssertEqual(accepted("hello", 5, 0, "X"), ["helloX"])
+        XCTAssertEqual(accepted("a\r", 1, 0, "X"), ["aX\r"])
+        XCTAssertEqual(accepted("a\u{00A0}", 1, 0, "X"), ["aX\u{00A0}"])
+        XCTAssertNil(accepted("\n", 2, 0, "X"))
+        XCTAssertEqual(
+            typedTextExpectedReadBacks(value: "\n", selection: CFRange(location: 0, length: 0), text: "smoke text 1")?.replacement.caret,
+            12
+        )
+    }
+
+    /// An AXSelectedText write that lands in the empty editor reads back without the filler line break as well. It is
+    /// the inserted text, so it is accepted and AXValue is never written.
+    func testSelectedTextIntoTheEmptyChromiumEditorWithoutItsFillerLineBreakIsAccepted() throws {
+        let element = FakeElement()
+        element.selectedTextSettable = true
+        element.values = ["\n", "smoke text 1"]
+        element.selections = [CFRange(location: 0, length: 0)]
+        XCTAssertTrue(try write("smoke text 1", on: element))
+        XCTAssertEqual(element.writes, ["writeSelectedText(smoke text 1)"])
+        XCTAssertEqual(element.pauses, 0)
+    }
 }

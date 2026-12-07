@@ -1,0 +1,145 @@
+Building for debugging...
+[3 / 25] OpenComputerUseKit
+[5 / 27] OpenComputerUseKit
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Sources/OpenComputerUseKit/SoftwareCursorGlyphRenderer.swift:59:5: [1;33mwarning: [1;39m'nonisolated(unsafe)' is unnecessary for a constant with 'Sendable' type 'NSImage?', consider removing it[0;0m
+ [0;36m57 |[0;0m 
+ [0;36m58 |[0;0m enum SoftwareCursorGlyphRenderer {
+ [0;36m59 |[0;0m     nonisolated(unsafe) private static let referenceImage = loadReferenceCursorWindowImage()
+    [0;36m|[0;0m     `- [1;33mwarning: [1;39m'nonisolated(unsafe)' is unnecessary for a constant with 'Sendable' type 'NSImage?', consider removing it[0;0m
+ [0;36m60 |[0;0m 
+ [0;36m61 |[0;0m     static func draw(
+[10 / 15] OpenComputerUseKitTests-product
+[12 / 17] OpenComputerUseKitTests-product
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/OpenComputerUseKitTests.swift:3165:13: [1;33mwarning: [1;39mvariable 'callCount' was never mutated; consider changing to 'let' constant[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated\VariableNeverMutated]8;;\]
+[0;36m3163 |[0;0m         // SystemMacSessionStateProvider directly without mocking CGSessionCopyCurrentDictionary.
+[0;36m3164 |[0;0m         // This test documents the intended behavior.
+[0;36m3165 |[0;0m         var callCount = 0
+     [0;36m|[0;0m             `- [1;33mwarning: [1;39mvariable 'callCount' was never mutated; consider changing to 'let' constant[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated\VariableNeverMutated]8;;\]
+[0;36m3166 |[0;0m         final class CountingProvider: MacSessionStateProvider {
+[0;36m3167 |[0;0m             var count = 0
+
+[#VariableNeverMutated]: <https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated>
+[19 / 23] OpenComputerUseKitTests-product
+Build complete! (3.10 sec.)
+Test Suite 'Selected tests' started at 2026-12-08 02:13:07.081.
+Test Suite 'StandaloneCursorSupportTests.xctest' started at 2026-12-08 02:13:07.082.
+Test Suite 'StandaloneCursorSupportTests.xctest' passed at 2026-12-08 02:13:07.082.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-08 02:13:07.082.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+Test Suite 'Selected tests' started at 2026-12-08 02:13:07.144.
+Test Suite 'OpenComputerUseKitTests.xctest' started at 2026-12-08 02:13:07.145.
+Test Suite 'TypedTextWriteSequenceTests' started at 2026-12-08 02:13:07.145.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testCaretAppliedAsynchronouslyWithinTheReCheckIsAccepted]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testCaretAppliedAsynchronouslyWithinTheReCheckIsAccepted]' passed (0.002 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testCaretThatCannotBeRestoredThrows]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testCaretThatCannotBeRestoredThrows]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testCaretThatNeverShowsUpThrowsAfterTheReChecks]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testCaretThatNeverShowsUpThrowsAfterTheReChecks]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testDebugLogCarriesOnlyBooleansAndCounts]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testDebugLogCarriesOnlyBooleansAndCounts]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted]' started.
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:736: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted] : XCTAssertTrue failed: threw error "stateUnavailable("type_text value changed after writing; caret was not moved. Read the current text before retrying.")" - lag 0
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:737: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted] : XCTAssertEqual failed: ("["writeSelectedText(smoke text 1)", "writeValue(smoke text 1\n)"]") is not equal to ("["writeSelectedText(smoke text 1)", "writeValue(smoke text 1\n)", "writeSelection(12,0)"]") - lag 0
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:742: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted] : XCTAssertEqual failed: ("8") is not equal to ("4") - lag 0
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:745: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted] : XCTAssertEqual failed: threw error "stateUnavailable("type_text value changed after writing; caret was not moved. Read the current text before retrying.")" - lag 0
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:736: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted] : XCTAssertTrue failed: threw error "stateUnavailable("type_text value changed after writing; caret was not moved. Read the current text before retrying.")" - lag 1
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:737: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted] : XCTAssertEqual failed: ("["writeSelectedText(smoke text 1)", "writeValue(smoke text 1\n)"]") is not equal to ("["writeSelectedText(smoke text 1)", "writeValue(smoke text 1\n)", "writeSelection(12,0)"]") - lag 1
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:742: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted] : XCTAssertEqual failed: ("8") is not equal to ("5") - lag 1
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:745: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted] : XCTAssertEqual failed: threw error "stateUnavailable("type_text value changed after writing; caret was not moved. Read the current text before retrying.")" - lag 1
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:736: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted] : XCTAssertTrue failed: threw error "stateUnavailable("type_text value changed after writing; caret was not moved. Read the current text before retrying.")" - lag 2
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:737: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted] : XCTAssertEqual failed: ("["writeSelectedText(smoke text 1)", "writeValue(smoke text 1\n)"]") is not equal to ("["writeSelectedText(smoke text 1)", "writeValue(smoke text 1\n)", "writeSelection(12,0)"]") - lag 2
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:742: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted] : XCTAssertEqual failed: ("8") is not equal to ("6") - lag 2
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:745: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted] : XCTAssertEqual failed: threw error "stateUnavailable("type_text value changed after writing; caret was not moved. Read the current text before retrying.")" - lag 2
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:736: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted] : XCTAssertTrue failed: threw error "stateUnavailable("type_text value changed after writing; caret was not moved. Read the current text before retrying.")" - lag 3
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:737: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted] : XCTAssertEqual failed: ("["writeSelectedText(smoke text 1)", "writeValue(smoke text 1\n)"]") is not equal to ("["writeSelectedText(smoke text 1)", "writeValue(smoke text 1\n)", "writeSelection(12,0)"]") - lag 3
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:742: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted] : XCTAssertEqual failed: ("8") is not equal to ("7") - lag 3
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:745: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted] : XCTAssertEqual failed: threw error "stateUnavailable("type_text value changed after writing; caret was not moved. Read the current text before retrying.")" - lag 3
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:736: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted] : XCTAssertTrue failed: threw error "stateUnavailable("type_text value changed after writing; caret was not moved. Read the current text before retrying.")" - lag 4
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:737: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted] : XCTAssertEqual failed: ("["writeSelectedText(smoke text 1)", "writeValue(smoke text 1\n)"]") is not equal to ("["writeSelectedText(smoke text 1)", "writeValue(smoke text 1\n)", "writeSelection(12,0)"]") - lag 4
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:745: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted] : XCTAssertEqual failed: threw error "stateUnavailable("type_text value changed after writing; caret was not moved. Read the current text before retrying.")" - lag 4
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatDropsItsFillerLineBreakIsAccepted]' failed (0.269 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatKeepsItsFillerLineBreakIsAccepted]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testEmptyChromiumEditorThatKeepsItsFillerLineBreakIsAccepted]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testFailedValueReReadThrowsInsteadOfReplacingTheWholeField]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testFailedValueReReadThrowsInsteadOfReplacingTheWholeField]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testFailedValueWriteThrowsAndLeavesTheCaret]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testFailedValueWriteThrowsAndLeavesTheCaret]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testFieldLineBreakAfterTheSelectionMayBeDroppedFromTheReadBack]' started.
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:772: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testFieldLineBreakAfterTheSelectionMayBeDroppedFromTheReadBack] : XCTAssertTrue failed: threw error "stateUnavailable("type_text value changed after writing; caret was not moved. Read the current text before retrying.")" - aX
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:773: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testFieldLineBreakAfterTheSelectionMayBeDroppedFromTheReadBack] : XCTAssertEqual failed: ("["writeSelectedText(X)", "writeValue(aX\n)"]") is not equal to ("["writeSelectedText(X)", "writeValue(aX\n)", "writeSelection(2,0)"]") - aX
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testFieldLineBreakAfterTheSelectionMayBeDroppedFromTheReadBack]' failed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testFocusLostAfterWritingThrowsAndLeavesTheCaret]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testFocusLostAfterWritingThrowsAndLeavesTheCaret]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testMissingCapabilityOrUnreadableStateWritesNothing]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testMissingCapabilityOrUnreadableStateWritesNothing]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testOutOfBoundsSelectionWritesNothing]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testOutOfBoundsSelectionWritesNothing]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testPlaceholderValueIsReplacedNotSpliced]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testPlaceholderValueIsReplacedNotSpliced]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testRefusedSelectedTextWriteThrowsAndIsNeverResentAsKeys]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testRefusedSelectedTextWriteThrowsAndIsNeverResentAsKeys]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSecureFieldReadsAndWritesNothing]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSecureFieldReadsAndWritesNothing]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextAppliedAsynchronouslyWithinTheReCheckIsAcceptedWithoutKeys]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextAppliedAsynchronouslyWithinTheReCheckIsAcceptedWithoutKeys]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextDebugLogNamesTheOutcomeWithoutText]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextDebugLogNamesTheOutcomeWithoutText]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextIntoAPlaceholderOnlyFieldIsVerified]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextIntoAPlaceholderOnlyFieldIsVerified]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextIntoTheEmptyChromiumEditorWithoutItsFillerLineBreakIsAccepted]' started.
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:817: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextIntoTheEmptyChromiumEditorWithoutItsFillerLineBreakIsAccepted] : XCTAssertTrue failed: threw error "stateUnavailable("type_text could not confirm the text written through AXSelectedText. Read the current text before retrying.")"
+/Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety/packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/TypedTextWriteSequenceTests.swift:819: error: -[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextIntoTheEmptyChromiumEditorWithoutItsFillerLineBreakIsAccepted] : XCTAssertEqual failed: ("4") is not equal to ("0")
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextIntoTheEmptyChromiumEditorWithoutItsFillerLineBreakIsAccepted]' failed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpAfterFocusMovedThrowsAndSendsNoKeys]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpAfterFocusMovedThrowsAndSendsNoKeys]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpFallsBackToTheValueSpliceWithoutKeys]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpFallsBackToTheValueSpliceWithoutKeys]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpThenUnconfirmedValueSpliceThrowsAndSendsNoKeys]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpThenUnconfirmedValueSpliceThrowsAndSendsNoKeys]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpWithoutASettableValueReturnsFalseSoKeysAreSent]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextNoOpWithoutASettableValueReturnsFalseSoKeysAreSent]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextThatLandsLateIsNeverWrittenAgainThroughTheValue]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextThatLandsLateIsNeverWrittenAgainThroughTheValue]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextThatLandsLateWithoutASettableValueSendsNoKeys]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextThatLandsLateWithoutASettableValueSendsNoKeys]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteIsVerifiedByReadingTheValueBack]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteIsVerifiedByReadingTheValueBack]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteRefusesWhenFocusMoved]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteRefusesWhenFocusMoved]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteThatChangedTheValueUnexpectedlyThrowsAndSendsNoKeys]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteThatChangedTheValueUnexpectedlyThrowsAndSendsNoKeys]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteThatLandsNeverTouchesTheValue]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteThatLandsNeverTouchesTheValue]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteWhoseValueCannotBeReadBackThrows]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testSelectedTextWriteWhoseValueCannotBeReadBackThrows]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testTextOrSelectionChangedBeforeWritingThrows]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testTextOrSelectionChangedBeforeWritingThrows]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testTypedLineBreakMissingFromTheReadBackThrowsAndSendsNoKeys]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testTypedLineBreakMissingFromTheReadBackThrowsAndSendsNoKeys]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testUnchangedValueWithAMovedSelectionThrows]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testUnchangedValueWithAMovedSelectionThrows]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testUnverifiableSelectedTextWriteIsNotAttempted]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testUnverifiableSelectedTextWriteIsNotAttempted]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValueChangedAfterWritingThrowsAndLeavesTheCaret]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValueChangedAfterWritingThrowsAndLeavesTheCaret]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValuePathReplacesTheSelectionAndPlacesTheCaretAfterTheText]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValuePathReplacesTheSelectionAndPlacesTheCaretAfterTheText]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValueThatMatchesThePlaceholderButHasRealTextBelowIsSpliced]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValueThatMatchesThePlaceholderButHasRealTextBelowIsSpliced]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValueWithoutATrailingLineBreakIsMatchedExactly]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValueWithoutATrailingLineBreakIsMatchedExactly]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValueWriteAppliedAsynchronouslyWithinTheReCheckIsAcceptedWithoutKeys]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValueWriteAppliedAsynchronouslyWithinTheReCheckIsAcceptedWithoutKeys]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValueWriteThatBecomesUnexpectedThrowsAndSendsNoKeys]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValueWriteThatBecomesUnexpectedThrowsAndSendsNoKeys]' passed (0.000 seconds).
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValueWriteThatHasNotShownUpThrowsAndSendsNoKeys]' started.
+Test Case '-[OpenComputerUseKitTests.TypedTextWriteSequenceTests testValueWriteThatHasNotShownUpThrowsAndSendsNoKeys]' passed (0.000 seconds).
+Test Suite 'TypedTextWriteSequenceTests' failed at 2026-12-08 02:13:07.424.
+	 Executed 41 tests, with 23 failures (12 unexpected) in 0.277 (0.280) seconds
+Test Suite 'OpenComputerUseKitTests.xctest' failed at 2026-12-08 02:13:07.424.
+	 Executed 41 tests, with 23 failures (12 unexpected) in 0.277 (0.280) seconds
+Test Suite 'Selected tests' failed at 2026-12-08 02:13:07.424.
+	 Executed 41 tests, with 23 failures (12 unexpected) in 0.277 (0.280) seconds
+Note: Some test targets reported failures:
+  - OpenComputerUseKitTests (XCTest)
