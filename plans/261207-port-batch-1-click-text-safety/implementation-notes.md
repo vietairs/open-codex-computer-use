@@ -112,3 +112,8 @@ Plan: [plan.md](plan.md). Log each decision, deviation, surprise and edge case w
 - Why: fourth M-U6 run: Chromium ignores AXSelectedText and loses pid-posted keys (12 for `smoke text 1`), but applies an AXValue write, as the released build did.
 - Evidence: reports/axvalue-fallback-fix-261208.md; red run reports/axvalue-fallback-red-261208.log (3 new tests fail, exit 1), then sequence and full swift test exit 0.
 - Reversibility: in the unchanged branch of `writeTypedTextThroughSelectedText`, return false instead of calling `writeTypedTextThroughValue`; revert the four new tests.
+
+- What: the AXValue splice now re-checks its value read-back and its caret read-back (same bounded loop as the AXSelectedText read-back: up to 4 re-reads, 40 ms pause each, exit on match; shared helper `readBack`). Only the written value is accepted. A value still at its pre-write reading after the re-checks throws "type_text the AXValue write has not shown up yet; it may still appear. Read the current text before retrying."; any other value keeps "value changed after writing". Success logs `type_text value_outcome=written value_re_checks=N caret_re_checks=M`.
+- Why: fifth M-U6 run (build c906418): Chromium applies the AXValue write asynchronously, so the immediate read-back threw for text that landed; a retry would double it.
+- Evidence: reports/axvalue-recheck-fix-261208.md; red run reports/axvalue-recheck-red-261208.log (6 tests fail, exit 1), then sequence and full swift test exit 0.
+- Reversibility: restore the single reads after `writeValue` and `writeSelection` in `writeTypedTextThroughValue`; revert the five new tests and the debug-log test change. M-U6 must run again on a new signed build.

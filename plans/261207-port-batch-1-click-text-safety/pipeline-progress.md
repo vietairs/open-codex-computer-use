@@ -108,3 +108,16 @@ Resume: repo /Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/
 ```
 In /Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety (PR #48, feat/port-batch-1-click-text-safety), read plans/261207-port-batch-1-click-text-safety/pipeline-progress.md (last checkpoint) and reports/merge-gate-smoke-261207.md first. Decided: after a verified AXSelectedText no-op, fall back to the checked AXValue splice, keys only when neither write is possible. If the workflow is gone, read reports/axvalue-fallback-*.md; if missing, re-dispatch. Then commit, push, rebuild signed, kill the branch helper by full path, rerun M-U1 and M-U6. Never merge without the owner's Yes/No.
 ```
+
+## Checkpoint: AXValue read-back re-check (2026-12-08)
+
+- c906418 pushed: AXValue fallback after a verified AXSelectedText no-op. 1114 tests pass. M-U1 PASS (3 methods).
+- M-U6 on c906418: text lands (`smoke text 1`, then `smoke text 1X`), but both type_text calls return "value changed after writing; caret was not moved" because Chromium applies AXValue asynchronously. Recorded in reports/merge-gate-smoke-261207.md (Fifth attempt), commit 818beeb.
+- Decided (defect fix inside the owner's "AXValue, then keys" choice): bounded re-check (pauseBeforeReRead, selectedTextReCheckLimit) on the AXValue read-back and the caret read-back; always throw when it runs out, never post keys.
+- Pending: Workflow wf_2587af66-651 "type-text-axvalue-recheck" (implement + independent check; script /Users/hvnguyen/.claude/projects/-Users-hvnguyen-Projects-open-codex-computer-use/9dda99ab-3358-49e0-8572-54c1fd704478/workflows/scripts/type-text-axvalue-recheck-wf_2587af66-651.js). Reports: reports/axvalue-recheck-fix-261208.md, reports/axvalue-recheck-check-261208.md.
+- Next: commit, swift test, signed build, kill the branch helper by full path, M-U1 x3 methods, M-U6 x3 (pass = isError false + correct text + box empty after set_value). Then PR body/comment. Remind the owner to re-enable Stage Manager.
+
+```
+In /Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety (PR #48), read plans/261207-port-batch-1-click-text-safety/pipeline-progress.md (last checkpoint) and reports/merge-gate-smoke-261207.md first. Decided: AXValue fallback stays; add a bounded re-check to the AXValue and caret read-backs, throw (never keys) when it runs out. If the workflow is gone, read reports/axvalue-recheck-*.md; if missing, re-dispatch. Then commit, rebuild signed, kill the branch helper by full path, rerun M-U1 and M-U6 three times. Never merge without the owner's Yes/No.
+```
+- The M-U1 fixture (task bqtb8jygm) exited with code 0. Restart it with smoke/TextInputFixture state.json cmd.json before the M-U1 rerun.

@@ -54,9 +54,27 @@ struct TypedTextWriteBindings {
 private let readTextFirstSuffix = "Read the current text before retrying."
 private let readStateFirstSuffix = "Read the app state and try again."
 
-/// How many times the value is read again, after one pause each, when the first read after an AXSelectedText write
-/// does not show the typed text yet. With the production pause this bounds the wait at roughly 160 ms.
+/// How many times a read-back is repeated, after one pause each, when the first read after a write does not show it
+/// yet: the value after an AXSelectedText write, the value after an AXValue write, and the selection after the caret
+/// write. With the production pause this bounds each wait at roughly 160 ms, so one call waits at most about 480 ms.
 let selectedTextReCheckLimit = 4
+
+/// Reads once, then again after a pause each time, until `accepts` holds or `selectedTextReCheckLimit` re-reads were
+/// made. Returns the last read and how many re-reads it took. For an editor that applies a write asynchronously.
+private func readBack<Value>(
+    _ read: () -> Value?,
+    until accepts: (Value) -> Bool,
+    bindings: TypedTextWriteBindings
+) -> (value: Value?, reChecks: Int) {
+    var current = read()
+    var reChecks = 0
+    while current.map({ !accepts($0) }) ?? true, reChecks < selectedTextReCheckLimit {
+        bindings.pauseBeforeReRead()
+        reChecks += 1
+        current = read()
+    }
+    return (current, reChecks)
+}
 
 /// Writes typed text into the focused element through accessibility: into AXSelectedText when it is settable (the
 /// control keeps its caret and rich text), otherwise into AXValue at the selection, followed by moving the caret to
@@ -71,8 +89,8 @@ let selectedTextReCheckLimit = 4
 /// may insert nothing, so the value and selection are read first (unreadable: no write, false), and after the write
 /// the value is read again, re-checked a few times for an editor that applies it asynchronously. The typed text in
 /// place of the selection is success. A value and selection exactly as before is a verified no-op: nothing was written,
-/// so with focus still on the field the text goes through the checked AXValue path, which Chromium does apply. Any
-/// other result throws.
+/// so with focus still on the field the text goes through the checked AXValue path, which Chromium does apply,
+/// also asynchronously. Any other result throws.
 func writeTypedTextThroughAccessibility(_ text: String, isSecure: Bool, bindings: TypedTextWriteBindings) throws -> Bool {
     // A password field answers "" for its value, so any write here would replace the secret.
     if isSecure {
@@ -87,6 +105,11 @@ func writeTypedTextThroughAccessibility(_ text: String, isSecure: Bool, bindings
 
 /// The AXValue splice at the selection, read back, followed by the caret write and its read-back. False only when no
 /// write was attempted: AXValue or the selection is not settable, unreadable, or the selection does not fit the value.
+///
+/// Chromium applies an AXValue write asynchronously, so both read-backs are repeated a few times before they fail. The
+/// written value is the only one accepted: the write sets the whole value, so no other value can prove it landed. A
+/// value still at its pre-write reading after the re-checks throws as well, never false: the write may still land,
+/// and keys sent by the caller would type the text twice.
 ///
 /// `afterIgnoredWrite` is the value and selection that an AXSelectedText write was verified to have left unchanged.
 /// A value or selection read here that differs from it means that write landed late, so this throws: splicing the text
@@ -153,21 +176,35 @@ private func writeTypedTextThroughValue(
             "type_text focus changed after writing; caret was not moved. \(readTextFirstSuffix)"
         )
     }
-    guard bindings.readValue() == replacement.value else {
+    let written = readBack(bindings.readValue, until: { $0 == replacement.value }, bindings: bindings)
+    guard written.value == replacement.value else {
+        if written.value == original {
+            throw ComputerUseError.stateUnavailable(
+                "type_text the AXValue write has not shown up yet; it may still appear. \(readTextFirstSuffix)"
+            )
+        }
         throw ComputerUseError.stateUnavailable(
             "type_text value changed after writing; caret was not moved. \(readTextFirstSuffix)"
         )
     }
 
     let caret = CFRange(location: replacement.caret, length: 0)
-    guard bindings.writeSelection(caret) == .success,
-          let applied = bindings.readSelection(),
-          applied.location == caret.location, applied.length == 0
-    else {
+    guard bindings.writeSelection(caret) == .success else {
         throw ComputerUseError.stateUnavailable(
             "type_text wrote the text but could not restore the caret. \(readTextFirstSuffix)"
         )
     }
+    let placed = readBack(
+        bindings.readSelection,
+        until: { $0.location == caret.location && $0.length == 0 },
+        bindings: bindings
+    )
+    guard let applied = placed.value, applied.location == caret.location, applied.length == 0 else {
+        throw ComputerUseError.stateUnavailable(
+            "type_text wrote the text but could not restore the caret. \(readTextFirstSuffix)"
+        )
+    }
+    bindings.log("type_text value_outcome=written value_re_checks=\(written.reChecks) caret_re_checks=\(placed.reChecks)")
     return true
 }
 
@@ -204,13 +241,7 @@ private func writeTypedTextThroughSelectedText(_ text: String, bindings: TypedTe
         )
     }
 
-    var current = bindings.readValue()
-    var reChecks = 0
-    while current.map({ !expected.contains($0) }) ?? true, reChecks < selectedTextReCheckLimit {
-        bindings.pauseBeforeReRead()
-        reChecks += 1
-        current = bindings.readValue()
-    }
+    let (current, reChecks) = readBack(bindings.readValue, until: { expected.contains($0) }, bindings: bindings)
 
     if let current, expected.contains(current) {
         bindings.log("type_text selected_text_outcome=inserted re_checks=\(reChecks)")

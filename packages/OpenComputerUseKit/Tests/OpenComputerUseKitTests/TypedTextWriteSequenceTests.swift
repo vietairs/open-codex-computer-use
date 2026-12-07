@@ -519,7 +519,8 @@ final class TypedTextWriteSequenceTests: XCTestCase {
 
     func testValueChangedAfterWritingThrowsAndLeavesTheCaret() throws {
         let element = FakeElement.valuePath()
-        element.values = ["hello world", "hello world", "hello Xy"]
+        // The wrong value persists through every re-read, so the error is decided on it, not on a failed read.
+        element.values = ["hello world", "hello world"] + Array(repeating: "hello Xy", count: selectedTextReCheckLimit + 1)
         assertThrows(try write("X", on: element), containing: "value changed after writing")
         XCTAssertEqual(element.writes, ["writeValue(hello X)"])
     }
@@ -531,7 +532,8 @@ final class TypedTextWriteSequenceTests: XCTestCase {
         XCTAssertEqual(refused.writes, ["writeValue(hello X)", "writeSelection(7,0)"])
 
         let moved = FakeElement.valuePath()
-        moved.selections = [CFRange(location: 6, length: 5), CFRange(location: 6, length: 5), CFRange(location: 0, length: 0)]
+        moved.selections = [CFRange(location: 6, length: 5), CFRange(location: 6, length: 5)]
+            + Array(repeating: CFRange(location: 0, length: 0), count: selectedTextReCheckLimit + 1)
         assertThrows(try write("X", on: moved), containing: "could not restore the caret")
         XCTAssertEqual(moved.writes, ["writeValue(hello X)", "writeSelection(7,0)"])
     }
@@ -572,17 +574,127 @@ final class TypedTextWriteSequenceTests: XCTestCase {
         XCTAssertEqual(element.writes, ["writeValue(hello X)"])
     }
 
-    func testDebugLogCarriesOnlyBooleans() throws {
+    /// The first line names what could be read and written; a confirmed write adds one line with the re-check counts.
+    func testDebugLogCarriesOnlyBooleansAndCounts() throws {
         let element = FakeElement.valuePath()
         XCTAssertTrue(try write("X", on: element))
-        XCTAssertEqual(element.debugLines.count, 1)
+        XCTAssertEqual(element.debugLines.count, 2, "\(element.debugLines)")
         for line in element.debugLines {
             XCTAssertFalse(line.contains("hello"), line)
             XCTAssertFalse(line.contains("world"), line)
-            XCTAssertTrue(line.contains("value_writable=true"), line)
-            XCTAssertTrue(line.contains("range_writable=true"), line)
-            XCTAssertTrue(line.contains("value_readable=true"), line)
-            XCTAssertTrue(line.contains("selection_readable=true"), line)
         }
+        let probes = element.debugLines.first ?? ""
+        XCTAssertTrue(probes.contains("value_writable=true"), probes)
+        XCTAssertTrue(probes.contains("range_writable=true"), probes)
+        XCTAssertTrue(probes.contains("value_readable=true"), probes)
+        XCTAssertTrue(probes.contains("selection_readable=true"), probes)
+        XCTAssertEqual(element.debugLines.last, "type_text value_outcome=written value_re_checks=0 caret_re_checks=0")
+    }
+
+    // MARK: - Re-checks after the AXValue write
+
+    /// The AXValue splice after a verified AXSelectedText no-op, with the AXValue write showing up only after `lag`
+    /// re-reads of the value and the caret only after `caretLag` re-reads of the selection. `valueAfter` is what the
+    /// value reads once it no longer lags; `caretAfter` likewise for the selection.
+    private func noOpThenLaggingValuePath(
+        lag: Int,
+        valueAfter: [String?] = ["hello X"],
+        caretLag: Int = 0,
+        caretAfter: [CFRange?] = [CFRange(location: 7, length: 0)]
+    ) -> FakeElement {
+        FakeElement.selectedTextNoOp(
+            valueSettable: true,
+            valuePathValues: ["hello world", "hello world"] + Array(repeating: "hello world", count: lag) + valueAfter,
+            valuePathSelections: [CFRange(location: 6, length: 5), CFRange(location: 6, length: 5)]
+                + Array(repeating: CFRange(location: 6, length: 5), count: caretLag) + caretAfter
+        )
+    }
+
+    /// Chromium applies the AXValue write asynchronously: the first read-back still shows the old value. A value that
+    /// shows up within the re-checks is the confirmed write, so the caret is placed and no keys are sent.
+    func testValueWriteAppliedAsynchronouslyWithinTheReCheckIsAcceptedWithoutKeys() throws {
+        for lag in 1 ... selectedTextReCheckLimit {
+            let element = noOpThenLaggingValuePath(lag: lag)
+            XCTAssertTrue(try write("X", on: element), "lag \(lag)")
+            XCTAssertEqual(element.writes, ["writeSelectedText(X)", "writeValue(hello X)", "writeSelection(7,0)"], "lag \(lag)")
+            XCTAssertEqual(element.pauses, selectedTextReCheckLimit + lag, "lag \(lag)")
+            XCTAssertTrue(
+                element.debugLines.contains("type_text value_outcome=written value_re_checks=\(lag) caret_re_checks=0"),
+                "\(element.debugLines)"
+            )
+
+            let delivered = noOpThenLaggingValuePath(lag: lag)
+            let outcome = deliver("X", on: delivered)
+            XCTAssertEqual(try outcome.result.get(), .setFocusedValue, "lag \(lag)")
+            XCTAssertEqual(outcome.keyPosts, 0, "lag \(lag)")
+        }
+    }
+
+    /// A value still at its pre-write reading after every re-check may yet change: the write can still land. Posting
+    /// keys would type the text twice, so the call throws a message that says so and sends nothing.
+    func testValueWriteThatHasNotShownUpThrowsAndSendsNoKeys() throws {
+        let stale = { [self] in noOpThenLaggingValuePath(lag: selectedTextReCheckLimit + 1, valueAfter: []) }
+        let element = stale()
+        assertThrows(try write("X", on: element), containing: "the AXValue write has not shown up yet; it may still appear")
+        XCTAssertEqual(element.writes, ["writeSelectedText(X)", "writeValue(hello X)"])
+        XCTAssertEqual(element.pauses, 2 * selectedTextReCheckLimit)
+
+        let delivered = stale()
+        let outcome = deliver("X", on: delivered)
+        XCTAssertThrowsError(try outcome.result.get())
+        XCTAssertEqual(outcome.keyPosts, 0)
+        XCTAssertEqual(delivered.writes, ["writeSelectedText(X)", "writeValue(hello X)"])
+    }
+
+    /// A value that is neither the old one nor the written one after every re-check: something else changed the field.
+    func testValueWriteThatBecomesUnexpectedThrowsAndSendsNoKeys() throws {
+        let unexpected = { [self] in
+            noOpThenLaggingValuePath(lag: 0, valueAfter: Array(repeating: "hello Xy", count: selectedTextReCheckLimit + 1))
+        }
+        let element = unexpected()
+        assertThrows(try write("X", on: element), containing: "value changed after writing")
+        XCTAssertEqual(element.writes, ["writeSelectedText(X)", "writeValue(hello X)"])
+        XCTAssertEqual(element.pauses, 2 * selectedTextReCheckLimit)
+
+        let delivered = unexpected()
+        let outcome = deliver("X", on: delivered)
+        XCTAssertThrowsError(try outcome.result.get())
+        XCTAssertEqual(outcome.keyPosts, 0)
+    }
+
+    /// The caret write is applied asynchronously as well: a selection that shows the caret within the re-checks is
+    /// success.
+    func testCaretAppliedAsynchronouslyWithinTheReCheckIsAccepted() throws {
+        for caretLag in 1 ... selectedTextReCheckLimit {
+            let element = noOpThenLaggingValuePath(lag: 0, caretLag: caretLag)
+            XCTAssertTrue(try write("X", on: element), "caret lag \(caretLag)")
+            XCTAssertEqual(element.writes, ["writeSelectedText(X)", "writeValue(hello X)", "writeSelection(7,0)"])
+            XCTAssertEqual(element.pauses, selectedTextReCheckLimit + caretLag, "caret lag \(caretLag)")
+            XCTAssertTrue(
+                element.debugLines.contains("type_text value_outcome=written value_re_checks=0 caret_re_checks=\(caretLag)"),
+                "\(element.debugLines)"
+            )
+
+            let delivered = noOpThenLaggingValuePath(lag: 0, caretLag: caretLag)
+            let outcome = deliver("X", on: delivered)
+            XCTAssertEqual(try outcome.result.get(), .setFocusedValue)
+            XCTAssertEqual(outcome.keyPosts, 0)
+        }
+    }
+
+    /// A caret that never shows up after every re-check throws; the text was written, so no keys are sent.
+    func testCaretThatNeverShowsUpThrowsAfterTheReChecks() throws {
+        let stale = { [self] in
+            noOpThenLaggingValuePath(lag: 0, caretLag: selectedTextReCheckLimit + 1, caretAfter: [])
+        }
+        let element = stale()
+        assertThrows(try write("X", on: element), containing: "could not restore the caret")
+        XCTAssertEqual(element.writes, ["writeSelectedText(X)", "writeValue(hello X)", "writeSelection(7,0)"])
+        XCTAssertEqual(element.pauses, 2 * selectedTextReCheckLimit)
+
+        let delivered = stale()
+        let outcome = deliver("X", on: delivered)
+        XCTAssertThrowsError(try outcome.result.get())
+        XCTAssertEqual(outcome.keyPosts, 0)
     }
 }
