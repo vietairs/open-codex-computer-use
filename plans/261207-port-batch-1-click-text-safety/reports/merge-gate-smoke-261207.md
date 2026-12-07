@@ -74,6 +74,23 @@ M-U3 passes. M-U6 fails: on the branch, `type_text` into a Chromium rich-text bo
 
 Cause (from source, `TypedTextReplacement.swift` `writeTypedTextThroughAccessibility`): when AXSelectedText is settable the branch writes it and returns true with no read-back. Chromium's contenteditable accepts the AXSelectedText write with `.success` but the editor does not insert the text. The released build posted key events, which work. Nothing was sent; the prompt box was cleared with set_value afterwards.
 
+## Fourth attempt (2026-12-08, build c9f3181, read-back fix): M-U1 PASS, M-U6 FAIL
+
+Build: c9f3181 (AXSelectedText read-back, keys only on a verified no-op), signed release script. `swift test`: 1109 tests, 5 skipped, 0 failures. Stage Manager off.
+
+M-U1 (fixture, reset to `hello`, not focused, before each click): default, `accessibility` and `app_post` all give `helloX`, caret `[6,0]`.
+
+M-U6 (Claude desktop, `smoke/mcp-drive.py`, same steps as the third attempt, run three times):
+
+| Step | PR branch (c9f3181) | Released 0.3.12-vietairs.2 (third attempt) |
+|---|---|---|
+| Click prompt, `type_text "smoke text 1"` | reports success; prompt stays empty (3 of 3 runs) | prompt = `smoke text 1` |
+| Click a button, click prompt again, `type_text "X"` | prompt = `X` | prompt = `smoke text 1X` |
+
+Instrumented run (temporary uncommitted file log, removed and rebuilt after; log in `smoke/m-u6-debug-route-261208.log`): both calls took the key fallback (`route=postKeysToProcess`, focus has AXValue and AXSelectedText settable). So the read-back worked: the AXSelectedText write changed nothing and was not trusted. But the 12 posted keys for `smoke text 1` were lost; the single key `X` landed.
+
+Cause: the released build never posts keys to this field. Its old write path appended through AXValue (`value + text`), which Chromium applies. The branch now tries AXSelectedText, then posts keys, and pid-posted keys to the Electron prompt are not reliable. A likely fix: after a verified AXSelectedText no-op, fall back to the AXValue splice path when AXValue is settable (as the release did), and post keys only when neither accessibility write is possible. This changes the fix the owner chose, so it waits for the owner.
+
 ## Verdict
 
-M-U1 and M-U3 pass. M-U6 fails with a regression against the released build (type_text into an Electron rich-text box reports success and inserts nothing). PR #48 is not merge-ready until type_text is fixed and M-U6 passes on a new signed build.
+M-U1 and M-U3 pass. M-U6 still fails on c9f3181: the read-back catches the AXSelectedText no-op, but the key fallback loses text in the Electron prompt, where the released build used an AXValue append. PR #48 is not merge-ready until M-U6 passes on a new signed build.
