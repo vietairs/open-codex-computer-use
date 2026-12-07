@@ -51,3 +51,5 @@ Manual smoke results (fixture `plans/261207-port-batch-1-click-text-safety/smoke
 - `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/ActionSafetyWiringTests.swift`
 - `packages/OpenComputerUseKit/Tests/OpenComputerUseKitTests/BatchActionRunnerTests.swift`
 - `docs/ARCHITECTURE.md`
+- `docs/RELIABILITY.md`
+- `docs/SECURITY.md`

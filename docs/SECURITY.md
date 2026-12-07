@@ -13,6 +13,7 @@
 - The Windows runtime fails closed for hidden, minimized, DWM-cloaked, off-screen, or degenerate tiny windows: it keeps the readable UI Automation tree but returns no image block, and does not run coordinate click / drag / scroll-fallback input without a valid screenshot and a window that is still visible, not minimized, and not cloaked at action time; it never upscales, pads, or substitutes a placeholder to fake a usable screenshot.
 - The Linux runtime's screenshot is best-effort; if GNOME Wayland returns a black image, the bridge omits the image block, so an invalid screenshot is not mistaken for a real frame.
 - The fixture app's synthetic state is only written to a local temporary JSON file, meant to support deterministic smoke tests; the write currently goes through an atomic replace to reduce read/write contention during tests.
+- On macOS, snapshots never include the `AXValue` or `AXSelectedText` of a password field (role or subrole `AXSecureTextField`), and `type_text` into such a field only posts keys, never an accessibility value write (`SecureTextField.swift`). Known limits: a field whose role and subrole cannot be read is not treated as secure, and a custom secure field that exposes its text in a descendant static text still shows that text.
 - This repository currently introduces no third-party services and does not upload screenshots, AX trees, or input content.
 
 ## Authorization and least privilege
