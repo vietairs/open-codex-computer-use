@@ -61,6 +61,18 @@
       ]
     },
     {
+      "name": "legacy-initialize-id-zero-is-answered",
+      "spec": "SE §9",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"mcp-conformance","version":"0"}}},
+          "expect": [
+            {"match":{"id":0,"result":{"protocolVersion":"2025-06-18"}},"present":[["result","capabilities","tools"],["result","serverInfo","name"]],"absent":[["result","resultType"],["error"]]}
+          ]
+        }
+      ]
+    },
+    {
       "name": "legacy-initialize-modern-version-in-params-gets-newest-legacy",
       "spec": "SE §1, §9",
       "steps": [

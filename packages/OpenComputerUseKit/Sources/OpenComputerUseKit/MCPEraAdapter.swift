@@ -239,8 +239,15 @@ final class MCPEraAdapter {
         case let .error(original):
             return original
         case .result(var object, var result):
+            var meta: [String: Any] = [:]
+            if let existing = result["_meta"], !(existing is NSNull) {
+                // A non-object `_meta` cannot be merged with this server's identity without losing data.
+                guard let existingMeta = existing as? [String: Any] else {
+                    return internalError(id: id, method: method, reason: "the server returned a result with a malformed _meta")
+                }
+                meta = existingMeta
+            }
             result["resultType"] = "complete"
-            var meta = result["_meta"] as? [String: Any] ?? [:]
             meta[MetaKey.serverInfo] = serverInfo
             result["_meta"] = meta
             if cacheable {
@@ -248,6 +255,8 @@ final class MCPEraAdapter {
                 result["cacheScope"] = "private"
             }
             object["result"] = result
+            // The reply answers the client's request, whatever id the downstream server echoed.
+            object["id"] = id
             // A reply carries either a result or an error; a null or malformed `error` beside a result is dropped.
             object.removeValue(forKey: "error")
             return Self.encode(object) ?? internalError(id: id, method: method, reason: "the reply could not be encoded")

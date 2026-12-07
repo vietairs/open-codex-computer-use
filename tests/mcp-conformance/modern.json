@@ -25,6 +25,18 @@
       ]
     },
     {
+      "name": "modern-tools-list-id-zero-is-decorated",
+      "spec": "SE §4, §5, §6",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":0,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}},
+          "expect": [
+            {"match":{"id":0,"result":{"resultType":"complete","ttlMs":0,"cacheScope":"private"}},"present":[["result","tools"],["result","_meta","io.modelcontextprotocol/serverInfo","name"],["result","_meta","io.modelcontextprotocol/serverInfo","version"]],"absent":[["error"]]}
+          ]
+        }
+      ]
+    },
+    {
       "name": "modern-tools-list-null-cursor-is-served",
       "spec": "SE §6",
       "steps": [

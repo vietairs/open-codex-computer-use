@@ -121,6 +121,47 @@ final class MCPEraEdgeTests: XCTestCase {
 
         let result = try resultObject(try onlyObject(output))
         XCTAssertEqual(result["resultType"] as? String, "complete", "a null error must not let a result through undecorated")
+        XCTAssertFalse(try onlyObject(output).keys.contains("error"), "the decorated reply must not carry an error key")
+    }
+
+    func testModernResultWithNonObjectMetaBecomesAnInternalError() throws {
+        let router = LocalChannelRouter(environment: [:], makeHandlers: Self.failingHandlers)
+        let reply = try MCPConformanceJSON.line([
+            "jsonrpc": "2.0", "id": 29,
+            "result": ["content": [["type": "text", "text": "ok"]], "isError": false, "_meta": "not an object"],
+        ])
+
+        let output = try run(router, [modernLine(id: 29, method: "tools/call", params: Self.unknownToolCallParams)]) { _ in reply }
+
+        try assertInternalError(output, id: 29)
+    }
+
+    func testModernResultWithNullMetaIsDecorated() throws {
+        let router = LocalChannelRouter(environment: [:], makeHandlers: Self.failingHandlers)
+        let reply = try MCPConformanceJSON.line([
+            "jsonrpc": "2.0", "id": 30,
+            "result": ["content": [["type": "text", "text": "ok"]], "isError": false, "_meta": NSNull()],
+        ])
+
+        let output = try run(router, [modernLine(id: 30, method: "tools/call", params: Self.unknownToolCallParams)]) { _ in reply }
+
+        let result = try resultObject(try onlyObject(output))
+        XCTAssertEqual(result["resultType"] as? String, "complete")
+        XCTAssertNotNil((result["_meta"] as? [String: Any])?["io.modelcontextprotocol/serverInfo"])
+    }
+
+    func testDecoratedReplyCarriesTheRequestIdNotTheDownstreamId() throws {
+        let router = LocalChannelRouter(environment: [:], makeHandlers: Self.failingHandlers)
+        let reply = try MCPConformanceJSON.line([
+            "jsonrpc": "2.0", "id": "downstream-id",
+            "result": ["content": [["type": "text", "text": "ok"]], "isError": false],
+        ])
+
+        let output = try run(router, [modernLine(id: 31, method: "tools/call", params: Self.unknownToolCallParams)]) { _ in reply }
+
+        let object = try onlyObject(output)
+        XCTAssertEqual((object["id"] as? NSNumber)?.intValue, 31, "got \(MCPConformanceJSON.text(object))")
+        XCTAssertEqual(try resultObject(object)["resultType"] as? String, "complete")
     }
 
     func testModernDiscoverWithoutObjectCapabilitiesBecomesAnInternalError() throws {
