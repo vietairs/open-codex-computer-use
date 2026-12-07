@@ -92,21 +92,35 @@ public final class StdioMCPServer {
     /// nil, the injected environment closure is read instead.
     public func handle(line: String, environment callEnvironment: [String: String]? = nil) -> String? {
         let environment = { callEnvironment ?? self.environment() }
+        // A line that is not a JSON object gets one parse error, before the id is looked at: it has no usable id.
+        let payload: [String: Any]
         do {
-            guard let payload = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else {
-                return try encodeJSONRPCError(id: nil, code: -32700, message: "Invalid JSON-RPC payload")
+            guard let object = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else {
+                return parseErrorResponse()
             }
+            payload = object
+        } catch {
+            return parseErrorResponse()
+        }
 
-            let method = payload["method"] as? String
-            let id = payload["id"]
-            let params = payload["params"] as? [String: Any] ?? [:]
+        let method = payload["method"] as? String
+        // A message without an id, or with a null one, is a notification: it never gets a reply, and an id-less
+        // request (a `tools/call` included) runs nothing. Turn-end cleanup is the one notification with an effect.
+        guard let id = payload["id"], !(id is NSNull) else {
+            if method == "notifications/turn-ended" {
+                endTurn()
+            }
+            return nil
+        }
+        let params = payload["params"] as? [String: Any] ?? [:]
 
+        do {
             switch method {
             case "initialize":
                 return try encodeJSONRPCResult(
                     id: id,
                     result: [
-                        "protocolVersion": "2025-03-26",
+                        "protocolVersion": MCPProtocolVersion.negotiateLegacy(requested: params["protocolVersion"]),
                         "serverInfo": [
                             "name": "open-computer-use",
                             "version": openComputerUseVersion,
@@ -122,12 +136,7 @@ public final class StdioMCPServer {
             case "notifications/initialized":
                 return nil
             case "notifications/turn-ended":
-                VisualCursorSupport.performOnMain {
-                    SoftwareCursorOverlay.reset()
-                }
-                Task { @MainActor in
-                    ControlActivityStore.shared.markTurnEnded(connectionID: nil)
-                }
+                endTurn()
                 return nil
             case "ping":
                 return try encodeJSONRPCResult(id: id, result: [:])
@@ -154,14 +163,10 @@ public final class StdioMCPServer {
                 return try encodeJSONRPCError(id: id, code: -32601, message: "Method not found: \(method ?? "")")
             }
         } catch let error as ComputerUseError {
-            let payload = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]
-            let id = payload?["id"]
             let result = ToolCallResult.text(error.errorDescription ?? String(describing: error), isError: error.toolResultIsError)
             return try? encodeJSONRPCResult(id: id, result: result.asDictionary)
         } catch {
             let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
-            let payload = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]
-            let id = payload?["id"]
             return try? encodeJSONRPCResult(
                 id: id,
                 result: [
@@ -175,6 +180,20 @@ public final class StdioMCPServer {
                 ]
             )
         }
+    }
+
+    /// Resets the visual cursor and records the turn end for the control-activity indicator.
+    private func endTurn() {
+        VisualCursorSupport.performOnMain {
+            SoftwareCursorOverlay.reset()
+        }
+        Task { @MainActor in
+            ControlActivityStore.shared.markTurnEnded(connectionID: nil)
+        }
+    }
+
+    private func parseErrorResponse() -> String? {
+        try? encodeJSONRPCError(id: nil, code: -32700, message: "Invalid JSON-RPC payload")
     }
 
     private func encodeJSONRPCResult(id: Any?, result: [String: Any]) throws -> String {

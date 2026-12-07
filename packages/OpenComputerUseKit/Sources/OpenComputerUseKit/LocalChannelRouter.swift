@@ -91,8 +91,8 @@ public final class LocalChannelRouter {
     // MARK: - Local tools
 
     private func callLocalTool(name: String, params: [String: Any], id: Any?) -> String? {
-        // A request without an id is a notification: run nothing, answer nothing.
-        guard let id else { return nil }
+        // A request without an id, or with a null one, is a notification: run nothing, answer nothing.
+        guard let id, !(id is NSNull) else { return nil }
         let arguments = params["arguments"] as? [String: Any] ?? [:]
         let result = localHandlers().call(name: name, arguments: arguments)
         do {
