@@ -132,3 +132,9 @@ In /Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch
 ```
 In /Users/hvnguyen/Projects/open-codex-computer-use/.claude/worktrees/port-batch-1-click-text-safety (PR #48), read plans/261207-port-batch-1-click-text-safety/pipeline-progress.md (last checkpoint) and reports/merge-gate-smoke-261207.md first. Decided: accept the AXValue read-back when an empty Chromium editor drops its filler line break (narrow rule). If the workflow is gone, read reports/filler-newline-*.md; if missing, re-dispatch. Then commit, rebuild signed, kill the branch helper by full path, rerun M-U1 and M-U6 three times. Never merge without the owner's Yes/No.
 ```
+
+## Checkpoint: M-U6 passes on 98b92f9 (2026-12-08)
+
+- Done: filler line break fix (98b92f9) and two pinning tests (070dae4), pushed; swift test 1128 pass. Signed build of 98b92f9.
+- M-U1 PASS (3 methods), M-U6 PASS 3 of 3, M-U3 passed earlier. Report: reports/merge-gate-smoke-261207.md (Seventh attempt, Verdict).
+- Next: PR #48 body tick of M-U3/M-U6 and a PR comment (owner asked first), then the merge Yes/No. Owner re-enables Stage Manager.

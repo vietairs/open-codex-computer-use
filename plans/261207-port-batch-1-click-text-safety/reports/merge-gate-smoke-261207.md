@@ -116,6 +116,22 @@ M-U6, three runs: `type_text "smoke text 1"` into the empty prompt lands the tex
 
 Raw read (temporary uncommitted file log, reverted; `smoke/m-u6-raw-value-261208.log`): the empty Chromium prompt reports its value as `"\n"` with selection (0,0). The splice expects `"smoke text 1\n"`. After the write Chromium reports `"smoke text 1"`: the lone line break is the empty editor's filler, and it is dropped once the editor holds text. The strict read-back comparison therefore fails on the first insert into an empty Chromium editor only.
 
+## Seventh attempt (2026-12-08, build 98b92f9, filler line break accepted): M-U1 PASS, M-U6 PASS
+
+Build: 98b92f9 (the read-back also accepts the spliced value without the field's own trailing line feed, only when that line feed sat after the selection end and the typed text does not end in one), signed release script. Tests added in 070dae4. `swift test`: 1128 tests, 5 skipped, 0 failures. Stage Manager off.
+
+M-U1 (fixture, reset to `hello`, not focused, before each click): default, `accessibility` and `app_post` all give `helloX`, caret `[6,0]`, no errors.
+
+M-U6 (Claude desktop, `smoke/mcp-drive.py`, three runs; run 1 raw output in `smoke/m-u6-98b92f9-run1.json`):
+
+| Step | Prompt after | `type_text` result |
+|---|---|---|
+| Click prompt, `type_text "smoke text 1"` | `smoke text 1` (3 of 3) | success (3 of 3) |
+| Click a button, click prompt again, `type_text "X"` | `smoke text 1X` (3 of 3) | success (3 of 3) |
+| `set_value ""` | empty, placeholder shown (3 of 3) | success |
+
+Nothing was sent.
+
 ## Verdict
 
-M-U1 and M-U3 pass. M-U6 still fails on c9f3181: the read-back catches the AXSelectedText no-op, but the key fallback loses text in the Electron prompt, where the released build used an AXValue append. PR #48 is not merge-ready until M-U6 passes on a new signed build. Fifth attempt (c906418): the AXValue fallback inserts the text correctly, but the immediate read-back reports an error for a write that landed; a bounded re-check is next.
+M-U1, M-U3 and M-U6 pass on 98b92f9. The hand-check gate for PR #48 is met. Merge still needs the owner's Yes/No.
