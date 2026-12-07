@@ -151,7 +151,7 @@ test("staged npm launcher persists config without starting a native runtime", t 
   const root = path.join(env.HOME, "repo");
   const source = fileURLToPath(new URL("../", import.meta.url));
   mkdirSync(root);
-  for (const entry of ["scripts", "plugins", ".agents", "LICENSE"]) cpSync(path.join(source, entry), path.join(root, entry), { recursive: true });
+  for (const entry of ["scripts", "plugins", "skills", ".agents", "LICENSE"]) cpSync(path.join(source, entry), path.join(root, entry), { recursive: true });
   // Packaging fixtures only: config must never execute these native artifacts.
   for (const relative of ["Open Computer Use.app/Contents/MacOS/OpenComputerUse", "linux/arm64/open-computer-use", "linux/amd64/open-computer-use", "windows/arm64/open-computer-use.exe", "windows/amd64/open-computer-use.exe"]) {
     const file = path.join(root, "dist", relative);

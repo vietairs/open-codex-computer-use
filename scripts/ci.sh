@@ -17,6 +17,7 @@ while IFS= read -r file; do
 done < <(find "${repo_root}/scripts" -type f -name '*.mjs' | sort)
 
 node --test "${repo_root}/scripts/ocu-config.test.mjs"
+node --test "${repo_root}/scripts/npm/package-manifest.test.mjs"
 
 (
   cd "${repo_root}/apps/OpenComputerUseLinux"

@@ -818,7 +818,7 @@ private final class AppAgentSocketClient: @unchecked Sendable {
         let response = try request(["kind": "agentInfo"])
         let expectedBundleURL = appURL.standardizedFileURL
 
-        guard response["bundleURL"] as? String == expectedBundleURL.path else {
+        guard (response["bundleURL"] as? String).map({ AgentBundlePathMatch.sameBundle(reportedPath: $0, expected: expectedBundleURL) }) == true else {
             return false
         }
 

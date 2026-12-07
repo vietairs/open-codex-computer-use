@@ -15,12 +15,16 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  APP_BUNDLE_NAME as appBundleName,
+  META_PACKAGE_FILES,
+  RUNTIME_TARGETS as runtimeTargets,
+  nativeTargetsMap,
+} from "./package-manifest.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..", "..");
 const defaultOutDir = path.join(repoRoot, "dist", "npm");
-const appBundleName = "Open Computer Use.app";
-const appExecutableName = "OpenComputerUse";
 const metaPackageNames = [
   "@vietairs/open-computer-use",
   "@vietairs/open-computer-use-mcp",
@@ -60,48 +64,6 @@ function resolveRepositoryURL() {
 
   return fallback;
 }
-const runtimeTargets = [
-  {
-    os: "darwin",
-    cpu: "arm64",
-    kind: "macos-app",
-    executablePath: ["dist", appBundleName, "Contents", "MacOS", appExecutableName],
-  },
-  {
-    os: "darwin",
-    cpu: "x64",
-    kind: "macos-app",
-    executablePath: ["dist", appBundleName, "Contents", "MacOS", appExecutableName],
-  },
-  {
-    os: "linux",
-    cpu: "arm64",
-    kind: "binary",
-    buildArch: "arm64",
-    executablePath: ["dist", "linux", "arm64", "open-computer-use"],
-  },
-  {
-    os: "linux",
-    cpu: "x64",
-    kind: "binary",
-    buildArch: "amd64",
-    executablePath: ["dist", "linux", "amd64", "open-computer-use"],
-  },
-  {
-    os: "win32",
-    cpu: "arm64",
-    kind: "binary",
-    buildArch: "arm64",
-    executablePath: ["dist", "windows", "arm64", "open-computer-use.exe"],
-  },
-  {
-    os: "win32",
-    cpu: "x64",
-    kind: "binary",
-    buildArch: "amd64",
-    executablePath: ["dist", "windows", "amd64", "open-computer-use.exe"],
-  },
-];
 const packageNames = [
   ...metaPackageNames,
 ];
@@ -576,27 +538,10 @@ function renderMetaPackageJson(packageName, version, repositoryURL) {
     scripts: {
       postinstall: "node ./scripts/postinstall.mjs",
     },
-    files: [
-      ".agents/plugins/marketplace.json",
-      "bin/",
-      "dist/Open Computer Use.app/",
-      "dist/linux/",
-      "dist/windows/",
-      "plugins/open-computer-use/.codex-plugin/",
-      "plugins/open-computer-use/.mcp.json",
-      "plugins/open-computer-use/assets/",
-      "plugins/open-computer-use/scripts/",
-      "scripts/install-claude-mcp.sh",
-      "scripts/install-gemini-mcp.sh",
-      "scripts/install-config-helper.mjs",
-      "scripts/ocu-config.mjs",
-      "scripts/install-codex-mcp.sh",
-      "scripts/install-opencode-mcp.sh",
-      "scripts/install-codex-plugin.sh",
-      "scripts/postinstall.mjs",
-      "README.md",
-      "LICENSE",
-    ],
+    files: [...META_PACKAGE_FILES],
+    openComputerUse: {
+      nativeTargets: nativeTargetsMap(),
+    },
   };
 }
 
@@ -660,9 +605,13 @@ function stageMetaPackage(packageName, version, outDir, repositoryURL) {
   mkdirSync(path.join(packageRoot, "dist"), { recursive: true });
   mkdirSync(path.join(packageRoot, "plugins"), { recursive: true });
   mkdirSync(path.join(packageRoot, "scripts"), { recursive: true });
+  mkdirSync(path.join(packageRoot, "skills"), { recursive: true });
 
   cpSync(path.join(repoRoot, ".agents", "plugins", "marketplace.json"), path.join(packageRoot, ".agents", "plugins", "marketplace.json"));
   cpSync(path.join(repoRoot, "plugins", "open-computer-use"), path.join(packageRoot, "plugins", "open-computer-use"), {
+    recursive: true,
+  });
+  cpSync(path.join(repoRoot, "skills", "open-computer-use"), path.join(packageRoot, "skills", "open-computer-use"), {
     recursive: true,
   });
   cpSync(path.join(repoRoot, "LICENSE"), path.join(packageRoot, "LICENSE"));
