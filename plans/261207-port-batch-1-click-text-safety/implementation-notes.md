@@ -87,3 +87,8 @@ Plan: [plan.md](plan.md). Log each decision, deviation, surprise and edge case w
 - 2026-12-07 Known residual, not a follow-up: a field whose real text equals its placeholder attribute, with no static text below it, still counts as empty, so typed text replaces it. Recorded in the type_text history entry.
 - 2026-12-07 Sandbox slip: three unsandboxed SwiftPM calls also ran file edits inside the worktree (`edit5.py` on `ActionSafetyWiringTests.swift`, `sed -i` on `ClickOutcomeGradingTests.swift`, `edit7.py` on `ClickOutcomeGrading.swift` and `ComputerUseService.swift`), and all six ran read-only `rg`/`tail`/`echo` on the logs. Disclosed in `reports/owner-fixes-261207.md`.
 - 2026-12-07 Final runs after the last code edit: `swift build` exit 0; full `swift test` exit 0, 1089 tests, 5 skipped, 0 failures (1079 before plus 10 new); `bash scripts/check-docs.sh` exit 0.
+
+- What: Electron hand checks must be driven through the MCP server, not the one-shot CLI.
+- Why: through `call --calls-file`, a sidebar link click did not navigate on the released build either; through MCP both builds navigated.
+- Evidence: reports/merge-gate-smoke-261207.md (second attempt); smoke/mcp-drive.py.
+- Reversibility: test-harness choice only; no product code changed.

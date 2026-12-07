@@ -41,6 +41,23 @@ Both builds behave the same, so the port adds no regression here. No click retur
 
 The only Electron text box available was the message box of another live Claude Code session in a hidden window. Typing a draft there was judged too intrusive for an inconclusive result, and M-U1 already blocks the merge, so every gate must run again after the follow-up fix.
 
+## M-U3 and M-U6 second attempt (2026-12-08): still INCONCLUSIVE, no regression seen
+
+Setup: Claude desktop (Electron). The owner grouped its window into the terminal's stage, but the kit still reported "off stage in Stage Manager" on every read, and no screenshot was available. Effects of clicks reached the accessibility tree late, often one action behind, which points to a throttled background renderer.
+
+Harness finding: the one-shot CLI (`call --calls-file`) is not a fair driver for Electron. Through the CLI, a sidebar link click did not navigate on the released build either. Driven as an MCP server (`smoke/mcp-drive.py`, the same path the released build runs in), both builds navigated on the first link click. Use MCP-server driving for Electron checks.
+
+| Check | PR branch (3155f37, MCP) | Released 0.3.12-vietairs.2 (MCP) |
+|---|---|---|
+| "Hide sidebar" / "Show sidebar" button by index | toggles once per press when the tree catches up; one press showed its effect only on the next read | same lag; one press showed no effect at read time |
+| Sidebar link "New session" / "Projects" by index | navigated on the first click (MCP) | navigated on the first click |
+| Errors containing "may have run" or "is disabled" | none | none |
+| M-U6: click the empty New session prompt, then `type_text "smoke text 1"` | click left focus on the web area; `type_text` refused: "found no focused text field". Nothing typed. | click focused the prompt; `type_text` reported success, but the prompt stayed empty |
+
+Reading: no click regression. On M-U6 the branch fails closed (clear error, nothing typed) where the released build reports a success that did not happen. Neither result is a pass, because the window was off stage. Nothing was sent; the prompt box is empty.
+
+A clean M-U3/M-U6 pass needs a window that the kit reports as on stage (Stage Manager off, or Lark).
+
 ## Verdict
 
 M-U1 passes after the caret fix (3155f37). M-U3 and M-U6 are still open: they need an on-stage Electron window (Lark, or Claude desktop brought on stage). PR #48 stays unmerged until the owner runs or waives them.
