@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-var version = "0.3.12-vietairs.3"
+var version = "0.3.12-vietairs.4"
 
 var clickMethodValues = []string{"auto", "accessibility", "app_post", "sky_click", "global"}
 
