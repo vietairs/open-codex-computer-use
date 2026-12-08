@@ -54,6 +54,8 @@ Windows and Linux do not use this macOS onboarding step, but they still need a l
 
 ## Install Into Agent MCP Configs
 
+If hak installed the `open-computer-use` plugin (server `ocu`), do not run any of the `install-*-mcp` or `install-codex-plugin` commands below: the MCP installers add a duplicate `open-computer-use` server, and `install-codex-plugin` deletes MCP tables and repoints the Codex marketplace. Run `hak update` instead (first time: `hak install --with-computer-use`).
+
 Use the built-in installers when they match the user's agent:
 
 ```sh
