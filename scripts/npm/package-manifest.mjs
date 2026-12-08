@@ -63,7 +63,7 @@ export function nativeTargetsMap(targets = RUNTIME_TARGETS) {
 export const META_PACKAGE_FILES = Object.freeze([
   ".agents/plugins/marketplace.json",
   "bin/",
-  "dist/Open Computer Use.app/",
+  `dist/${APP_BUNDLE_NAME}/`,
   "dist/linux/",
   "dist/windows/",
   "plugins/open-computer-use/.codex-plugin/",

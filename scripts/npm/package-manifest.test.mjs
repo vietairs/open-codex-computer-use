@@ -56,6 +56,6 @@ test("installation guide warns against upstream installers after a hak install",
   const guide = readFileSync(path.join(repoRoot, "skills", "open-computer-use", "references", "installation.md"), "utf8");
   const line = guide.split("\n").find((candidate) => candidate.startsWith("If hak installed the `open-computer-use` plugin"));
   assert.ok(line, "warning line is missing");
-  assert.ok(line.includes("install-claude-mcp"));
+  assert.ok(line.includes("install-*-mcp"));
   assert.ok(line.includes("install-codex-plugin"));
 });

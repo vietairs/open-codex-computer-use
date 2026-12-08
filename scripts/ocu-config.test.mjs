@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, statSync, lstatSync, cpSync, mkdirSync, symlinkSync, readlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, readFileSync, writeFileSync, statSync, lstatSync, cpSync, mkdirSync, symlinkSync, readlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { configCommand, configPath, inspectConfig } from "./ocu-config.mjs";
@@ -160,7 +160,15 @@ test("staged npm launcher persists config without starting a native runtime", t 
   }
   const build = spawnSync(process.execPath, [path.join(root, "scripts/npm/build-packages.mjs"), "--skip-build", "--package", "@vietairs/open-computer-use"], { encoding: "utf8" });
   assert.equal(build.status, 0, build.stderr);
-  const launcher = path.join(root, "dist/npm/vietairs-open-computer-use/bin/open-computer-use");
+  const staged = path.join(root, "dist/npm/vietairs-open-computer-use");
+  const stagedManifest = JSON.parse(readFileSync(path.join(staged, "package.json"), "utf8"));
+  const nativeTargets = stagedManifest.openComputerUse?.nativeTargets ?? {};
+  assert.ok(Object.keys(nativeTargets).length > 0, "nativeTargets is missing from the staged package");
+  for (const [target, relative] of Object.entries(nativeTargets)) {
+    assert.ok(existsSync(path.join(staged, relative)), `nativeTargets ${target} points at a missing file: ${relative}`);
+  }
+  assert.ok(existsSync(path.join(staged, "skills/open-computer-use/SKILL.md")), "skills are not staged");
+  const launcher = path.join(staged, "bin/open-computer-use");
   const runLauncher = args => spawnSync(process.execPath, [launcher, ...args], { env: { ...process.env, ...env }, encoding: "utf8" });
 
   const set = runLauncher(["config", "set", "image.format", "jpg"]);
