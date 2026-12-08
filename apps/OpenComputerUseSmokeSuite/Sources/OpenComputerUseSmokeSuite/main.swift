@@ -37,7 +37,7 @@ final class MCPClient {
         let response = try request(method: "initialize", params: [
             "clientInfo": [
                 "name": "OpenComputerUseSmokeSuite",
-                "version": "0.3.12-vietairs.3",
+                "version": "0.3.12-vietairs.4",
             ],
             "capabilities": [:],
             "protocolVersion": "2025-03-26",
