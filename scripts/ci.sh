@@ -24,6 +24,12 @@ node --test "${repo_root}/scripts/npm/package-manifest.test.mjs"
   python3 -m unittest -v runtime_test.py
 )
 
+# The shared MCP Go files are copied, not linked, between the Linux and Windows modules; they must not drift.
+for shared in mcp_protocol.go mcp_protocol_test.go mcp_era.go mcp_era_test.go mcp_conformance_test.go; do
+  cmp "${repo_root}/apps/OpenComputerUseLinux/${shared}" "${repo_root}/apps/OpenComputerUseWindows/${shared}" \
+    || { echo "apps/*/${shared} must stay byte-identical in the Linux and Windows modules"; exit 1; }
+done
+
 if command -v go >/dev/null 2>&1; then
   (
     cd "${repo_root}/apps/OpenComputerUseWindows"

@@ -1,0 +1,87 @@
+{
+  "cases": [
+    {
+      "name": "framing-malformed-line-then-request",
+      "spec": "SE §7",
+      "steps": [
+        {
+          "raw": "garbage\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n",
+          "expect": [
+            {"match":{"id":null,"error":{"code":-32700}},"absent":[["result"]]},
+            {"match":{"id":1},"equals":[{"path":["result"],"value":{}}],"absent":[["error"]]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "framing-blank-lines-are-skipped",
+      "spec": "SE §7",
+      "steps": [
+        {
+          "raw": "\n   \t \n",
+          "expect": []
+        }
+      ]
+    },
+    {
+      "name": "framing-last-line-without-newline",
+      "spec": "SE §7",
+      "steps": [
+        {
+          "raw": "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}",
+          "expect": [
+            {"match":{"id":7},"equals":[{"path":["result"],"value":{}}],"absent":[["error"]]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "framing-batch-array-is-a-parse-error",
+      "spec": "SE §7",
+      "steps": [
+        {
+          "send": [{"jsonrpc":"2.0","id":1,"method":"ping"}],
+          "expect": [
+            {"match":{"error":{"code":-32700}},"absent":[["result"]]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "framing-json-null-is-a-parse-error",
+      "spec": "SE §7",
+      "steps": [
+        {
+          "raw": "null\n",
+          "expect": [
+            {"match":{"error":{"code":-32700}},"absent":[["result"]]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "framing-crlf-line",
+      "spec": "SE §7",
+      "steps": [
+        {
+          "raw": "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"ping\"}\r\n",
+          "expect": [
+            {"match":{"id":8},"equals":[{"path":["result"],"value":{}}],"absent":[["error"]]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "framing-string-id-echoed",
+      "spec": "SE §7",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":"abc","method":"ping"},
+          "expect": [
+            {"match":{"id":"abc"},"equals":[{"path":["result"],"value":{}}],"absent":[["error"]]}
+          ]
+        }
+      ]
+    }
+  ]
+}

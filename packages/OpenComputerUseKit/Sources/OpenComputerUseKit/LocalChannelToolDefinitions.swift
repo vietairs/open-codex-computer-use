@@ -6,10 +6,7 @@ public enum LocalChannelPolicy {
     public static let environmentKey = "OPEN_COMPUTER_USE_ENABLE_SCRIPTING"
 
     public static func isEnabled(environment: [String: String]) -> Bool {
-        guard let raw = environment[environmentKey]?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else {
-            return false
-        }
-        return ["1", "true", "yes", "on"].contains(raw)
+        LaunchEnvironmentFlag.isTruthy(environment[environmentKey])
     }
 }
 

@@ -1,0 +1,84 @@
+{
+  "cases": [
+    {
+      "name": "notifications-initialized-gets-no-output",
+      "spec": "SE §7, §9",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","method":"notifications/initialized"},
+          "expect": []
+        }
+      ]
+    },
+    {
+      "name": "notifications-cancelled-gets-no-output",
+      "spec": "SE §7",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}},
+          "expect": []
+        }
+      ]
+    },
+    {
+      "name": "notifications-cancelled-with-modern-meta-gets-no-output",
+      "spec": "SE §4, §7",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1,"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}},
+          "expect": []
+        }
+      ]
+    },
+    {
+      "name": "notifications-id-less-tools-call-gets-no-output",
+      "spec": "SE §7",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","method":"tools/call","params":{"name":"conformance_unknown_tool","arguments":{}}},
+          "expect": []
+        }
+      ]
+    },
+    {
+      "name": "notifications-null-id-tools-call-gets-no-output",
+      "spec": "SE §7",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":null,"method":"tools/call","params":{"name":"conformance_unknown_tool","arguments":{}}},
+          "expect": []
+        }
+      ]
+    },
+    {
+      "name": "notifications-id-less-ping-gets-no-output",
+      "spec": "SE §7",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","method":"ping"},
+          "expect": []
+        }
+      ]
+    },
+    {
+      "name": "notifications-turn-ended-gets-no-output",
+      "spec": "SE §7",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","method":"notifications/turn-ended"},
+          "expect": []
+        }
+      ]
+    },
+    {
+      "name": "notifications-id-less-unknown-method-gets-no-output",
+      "spec": "SE §7",
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","method":"foo/bar"},
+          "expect": []
+        }
+      ]
+    }
+  ]
+}

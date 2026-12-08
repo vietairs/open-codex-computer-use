@@ -61,3 +61,15 @@ You can use `open-computer-use` in place of `ocu`. `ocu config` only reads and w
 - When a screenshot is omitted (below the pixel threshold, or over the long-edge limit with `scaleDownAfterMaxSize` off), `get_app_state` still returns the accessibility tree plus a note with the reason, and coordinate `click` / `drag` are refused while the newest snapshot of that app carries the omission note. The note appears in results that would have carried the screenshot: the full state, or an action result that asked for one or found an empty window. A later refresh that takes no screenshot (an element-index action on a window with content, for example) clears the note; x/y input is then mapped against the last screenshot returned for the unchanged window, and fails closed when the window changed. Element-index actions keep working throughout.
 - WebP output is not offered. It needs a third-party encoder (libwebp) that this fork does not take as a dependency.
 - With the macOS app agent, the proxy in the calling host's own process resolves the settings (environment over config file over defaults), validates them, and sends only the validated `OPEN_COMPUTER_USE_IMAGE_*` values with calls that can take a screenshot. The agent applies them to that call alone: it never opens a config file or a config path named by a caller (the proxy also reads a `call --args-file` or `--calls-file` path itself, relative to the caller's working directory, and sends the JSON inline), ignores `OPEN_COMPUTER_USE_CONFIG_FILE` and any value in its own launch environment, and does not write the settings to its process environment. Hosts that share one agent therefore neither leak settings into each other's calls nor wait on each other because of them. `decide_next_action` and `list_apps` read no screenshot settings.
+
+## MCP protocol revision
+
+The MCP server answers both the legacy `initialize` handshake and MCP revision `2026-07-28` (`server/discover`, stateless requests). A client picks the revision; nothing needs configuring.
+
+| Environment variable | Default | Effect |
+| --- | --- | --- |
+| `OPEN_COMPUTER_USE_DISABLE_MODERN_MCP` | unset (both revisions served) | A truthy value (`1`, `true`, `yes`, `on`, trimmed and case-insensitive) turns the `2026-07-28` path off. `server/discover` then gets `-32601` and every request is served by the legacy path, so a dual-era client falls back to `initialize`. |
+
+The variable is read once, from the launch environment of the process that speaks MCP to the host (in the macOS relay, the host-launched proxy; on Linux and Windows, the server process). It takes effect at the next server start. It cannot be set per call, through a request's `_meta`, or through the config file. The four legacy fixes stay on with the switch set: a supported requested `protocolVersion` is echoed, a message without an `id` is never answered, a malformed line gets one `-32700`, and the Go servers read one message per line.
+
+On the host side, Claude Code has its own switch: start it with `MCP_PROTOCOL_NEGOTIATION=legacy` to make it skip `server/discover` for every MCP server.

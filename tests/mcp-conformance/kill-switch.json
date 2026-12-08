@@ -1,0 +1,108 @@
+{
+  "cases": [
+    {
+      "name": "kill-switch-discover-is-unknown",
+      "spec": "SE §7 (legacy server)",
+      "environment": {"OPEN_COMPUTER_USE_DISABLE_MODERN_MCP":"1"},
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":"k1","method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}},
+          "expect": [
+            {"match":{"id":"k1","error":{"code":-32601}},"absent":[["result"]],"passthrough":true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "kill-switch-tools-list-is-legacy",
+      "spec": "SE §5",
+      "environment": {"OPEN_COMPUTER_USE_DISABLE_MODERN_MCP":"1"},
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}},
+          "expect": [
+            {"match":{"id":2},"present":[["result","tools"]],"absent":[["result","resultType"],["result","ttlMs"],["result","cacheScope"],["error"]],"passthrough":true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "kill-switch-tools-call-is-legacy",
+      "spec": "SE §5",
+      "environment": {"OPEN_COMPUTER_USE_DISABLE_MODERN_MCP":"1"},
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"conformance_unknown_tool","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}},
+          "expect": [
+            {"match":{"id":3,"result":{"isError":true}},"absent":[["result","resultType"],["error"]],"passthrough":true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "kill-switch-unsupported-version-not-reported",
+      "spec": "SE §1",
+      "environment": {"OPEN_COMPUTER_USE_DISABLE_MODERN_MCP":"1"},
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":4,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"1900-01-01","io.modelcontextprotocol/clientCapabilities":{}}}},
+          "expect": [
+            {"match":{"id":4},"present":[["result","tools"]],"absent":[["error"],["result","resultType"]]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "kill-switch-listen-is-unknown",
+      "spec": "SE §12",
+      "environment": {"OPEN_COMPUTER_USE_DISABLE_MODERN_MCP":"1"},
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":15,"method":"subscriptions/listen","params":{"notifications":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}},
+          "expect": [
+            {"match":{"id":15,"error":{"code":-32601}},"absent":[["result"]]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "kill-switch-keeps-legacy-echo",
+      "spec": "SE §9",
+      "environment": {"OPEN_COMPUTER_USE_DISABLE_MODERN_MCP":"1"},
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"mcp-conformance","version":"0"}}},
+          "expect": [
+            {"match":{"id":1,"result":{"protocolVersion":"2025-06-18"}},"present":[["result","capabilities","tools"],["result","serverInfo","name"]],"absent":[["result","resultType"],["error"]]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "kill-switch-true-variant",
+      "spec": "SE §7 (legacy server)",
+      "environment": {"OPEN_COMPUTER_USE_DISABLE_MODERN_MCP":" ON "},
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":"k7","method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}},
+          "expect": [
+            {"match":{"id":"k7","error":{"code":-32601}},"absent":[["result"]]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "kill-switch-zero-keeps-modern",
+      "spec": "SE §3, §5",
+      "environment": {"OPEN_COMPUTER_USE_DISABLE_MODERN_MCP":"0"},
+      "steps": [
+        {
+          "send": {"jsonrpc":"2.0","id":"k8","method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}},
+          "expect": [
+            {"match":{"id":"k8","result":{"resultType":"complete","ttlMs":0,"cacheScope":"private","supportedVersions":["2026-07-28","2025-11-25","2025-06-18","2025-03-26"]}},"present":[["result","capabilities","tools"],["result","instructions"],["result","_meta","io.modelcontextprotocol/serverInfo","name"],["result","_meta","io.modelcontextprotocol/serverInfo","version"]],"absent":[["error"]]}
+          ]
+        }
+      ]
+    }
+  ]
+}

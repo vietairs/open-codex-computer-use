@@ -1283,34 +1283,27 @@ func readJSONSource(inline, file string) (string, error) {
 
 func runMCP(stdin io.Reader, stdout io.Writer) error {
 	svc := newService()
-	decoder := json.NewDecoder(stdin)
-	encoder := json.NewEncoder(stdout)
-	for {
-		var request map[string]any
-		if err := decoder.Decode(&request); err != nil {
-			if errors.Is(err, io.EOF) {
-				return nil
-			}
-			_ = encoder.Encode(jsonRPCError(nil, -32700, "Invalid JSON-RPC payload"))
-			continue
-		}
-		response := handleMCPRequest(request, svc)
-		if response != nil {
-			if err := encoder.Encode(response); err != nil {
-				return err
-			}
-		}
-	}
+	// The era adapter serves MCP 2026-07-28 requests and hands every legacy request to handleMCPRequest unchanged.
+	era := newMCPEraAdapter(os.Getenv, "open-computer-use", version)
+	return serveMCPLines(stdin, stdout, func(request map[string]any) []map[string]any {
+		return era.handle(request, func(downstream map[string]any) map[string]any {
+			return handleMCPRequest(downstream, svc)
+		})
+	})
 }
 
 func handleMCPRequest(request map[string]any, svc *service) map[string]any {
+	// A message without an id (or with a null id) is a notification: it never gets a reply and never runs a tool.
+	if !mcpRequestExpectsReply(request) {
+		return nil
+	}
 	id := request["id"]
 	method, _ := request["method"].(string)
 	params, _ := request["params"].(map[string]any)
 	switch method {
 	case "initialize":
 		return jsonRPCResult(id, map[string]any{
-			"protocolVersion": "2025-03-26",
+			"protocolVersion": negotiateLegacyProtocolVersion(params),
 			"serverInfo": map[string]any{
 				"name":    "open-computer-use",
 				"version": version,
