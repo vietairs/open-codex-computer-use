@@ -25,6 +25,7 @@ This document governs this repository's patch / minor release process. Its goal 
 - Local npm package staging directory: `node ./scripts/npm/build-packages.mjs`
 - Local publish: `node ./scripts/npm/publish-packages.mjs`
 - CI workflow: `.github/workflows/release.yml`
+- Local CI (fallback when the macOS runner is unavailable): see "Local CI release" below
 - User-facing release log: `docs/releases/feature-release-notes.md`
 - GitHub Release body: `docs/releases/github/vX.Y.Z.md`
 - GitHub Release page: the workflow creates or updates the release using the reviewed English notes file; it does not derive the body from PR titles.
@@ -235,6 +236,44 @@ codesign -dvv "dist/Open Computer Use.app" 2>&1 | grep -E '^(Authority|Timestamp
 
 A notarized bundle shows a `Timestamp=` line. A debug Developer ID build shows only `Signed Time=`.
 
+## Local CI release (fallback when GitHub macOS runners are unavailable)
+
+Use this when `package-npm` and `release-cursor-motion-dmg` in `release.yml` stay queued (no `macos-26` runner) and the run is cancelled. Local CI repeats those jobs on your Mac, then finishes what `publish-github-release` does. Run it from a detached worktree at the tag, never from a dirty checkout.
+
+```bash
+TAG=v0.3.12-vietairs.3; VER=${TAG#v}
+git worktree add --detach .claude/worktrees/build-$VER "$TAG" && cd .claude/worktrees/build-$VER
+
+# 1. Notes check (same as release-metadata)
+node ./scripts/validate-github-release-notes.mjs --tag "$TAG"
+
+# 2. package-npm job: build + sign + pack. Notarization is skipped unless the notary env vars are set.
+export OPEN_COMPUTER_USE_CODESIGN_MODE=identity
+export OPEN_COMPUTER_USE_CODESIGN_IDENTITY="Developer ID Application: <name> (<team>)"
+export OPEN_COMPUTER_USE_NOTARIZE=skip
+pnpm run npm:pack            # writes dist/release/{npm,github,npm-staging}
+
+# 3. release-cursor-motion-dmg job
+CURSOR_MOTION_CODESIGN_MODE=identity CURSOR_MOTION_CODESIGN_IDENTITY="$OPEN_COMPUTER_USE_CODESIGN_IDENTITY" \
+  ./scripts/build-cursor-motion-dmg.sh --configuration release --arch universal --version "$VER"
+
+# 4. publish-github-release job: same commands as the workflow
+gh release create "$TAG" dist/release/github/* dist/release/cursor-motion/*.dmg \
+  --title "$TAG" --notes-file "docs/releases/github/$TAG.md"
+# release already exists: gh release upload "$TAG" <assets> --clobber && gh release edit "$TAG" --notes-file ...
+
+# 5. npm publish from your own terminal (the CI OIDC route is not available locally)
+node ./scripts/npm/publish-packages.mjs --skip-build --out-dir dist/release/npm-staging --tag latest
+```
+
+Rules:
+
+- Cancel the CI run first (`gh run cancel <run-id>`) so CI and your Mac never publish the same version twice.
+- Local CI has no build provenance attestation, and without notarization the app zip triggers Gatekeeper warnings. Say so in the release notes when you skip notarization.
+- npm needs `NODE_AUTH_TOKEN` or OIDC. Without either, publish each tarball with your own login and one-time code (`npm publish dist/release/npm/<file>.tgz --access public --otp <code>`), or fix trusted publishing on npmjs.com.
+- After step 4, run `gh release view "$TAG" --json assets,body,url` and `npm view @vietairs/open-computer-use version`.
+- Remove the worktree after the release: `git worktree remove .claude/worktrees/build-$VER`.
+
 ## Debugging a release failure
 
 ### 1. Check the latest run first
@@ -258,6 +297,8 @@ gh run view -R vietairs/open-codex-computer-use <run-id> --log-failed
 - `npm error need auth ... You need to authorize this machine using npm adduser`
   - If the log shows `GitHub Actions OIDC trusted publishing` was selected, check the npm CLI version in CI first; trusted publishing needs npm `11.5.1+`; the current release workflow's npm package job uses Node `24` and explicitly checks the npm version.
   - If the npm CLI version satisfies the requirement and this error still appears, it means the npmjs.com package side has not yet configured this GitHub repo / workflow file as a trusted publisher.
+- Jobs stay queued with no runner, then cancel after about 15 minutes
+  - No `macos-26` runner was available to the repo. Check Settings > Billing and Actions runner access, then either re-run the failed jobs or use "Local CI release".
 - Build-stage failure
   - Check `Build npm release artifacts`, the architecture / archive checks in `package-github-release-assets.sh`, `Build Cursor Motion DMG`, or Swift compilation errors first.
 - GitHub Release asset upload failure
